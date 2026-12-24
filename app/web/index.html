@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'">
+  <title>TNet AI Recruiter</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#view">Skip to content</a>
+  <aside class="rail">
+    <div class="product"><img src="../build/icon.png" alt=""><div><b>AI Recruiter</b><small>by Transform<i>ai</i>ton</small></div></div>
+    <nav id="nav" aria-label="Main"></nav>
+  </aside>
+  <div class="stage">
+    <header class="top">
+      <div class="switch" role="group" aria-label="Mode"><button data-mode="live">Live</button><button data-mode="practice">Practice</button></div>
+      <span id="modeNote" class="note"></span>
+      <button id="planPill" class="pill" data-go="settings"></button>
+      <button id="askBtn" class="btn" data-act="chat" aria-expanded="false" aria-controls="chat">Ask Alo</button>
+    </header>
+    <div class="body">
+      <main id="view" tabindex="-1"></main>
+      <section id="chat" class="chat" aria-label="Ask Alo" hidden>
+        <div class="chat-head"><img src="assets/mascot-01-hello.png" alt=""><div><b>Alo</b><small id="chatSub"></small></div><button class="link" data-act="chatClear">Clear</button><button class="iconbtn" data-act="chat" aria-label="Close chat">×</button></div>
+        <div id="log" class="log" aria-live="polite"></div>
+        <form id="chatForm"><textarea id="chatText" rows="2" placeholder="Ask Alo anything about your job search" aria-label="Message to Alo"></textarea><button class="btn primary">Send</button></form>
+      </section>
+    </div>
+    <footer class="tnet">
+      <span class="saved">Saved on this device</span>
+      <span class="grow"></span>
+      <span id="version"></span>
+      <button id="tnet-update" type="button" title="Check GitHub for a newer version">UPDATE TO LATEST</button>
+      <a href="https://www.transformaiton.net" target="_blank" rel="noopener">transformaiton.net</a>
+      <a href="https://www.transformaiton.net/tools/tnet-ai-recruiter" target="_blank" rel="noopener">Help</a>
+    </footer>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
