@@ -1,7 +1,7 @@
 {
   "name": "tnet-ai-recruiter",
   "productName": "TNet AI Recruiter",
-  "version": "0.1.0",
+  "version": "0.10.3",
   "description": "Your own AI recruiter: finds jobs, prepares applications and gets you ready for interviews, on your own AI plan. A free tool from Transformaiton.net.",
   "main": "main.js",
   "private": true,

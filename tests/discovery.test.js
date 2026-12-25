@@ -39,14 +39,14 @@ test('search needs every word and any one of the places', () => {
 test('a pasted posting link uses the official endpoint and notices closed roles', async () => {
   const post = await lookupPosting('https://job-boards.greenhouse.io/anthropic/jobs/123', [], async url => { assert.equal(url, 'https://boards-api.greenhouse.io/v1/boards/anthropic/jobs/123'); return { ok: true, json: async () => ({ title: 'Test', absolute_url: 'https://job-boards.greenhouse.io/anthropic/jobs/123', content: '<p>SQL</p>' }) }; });
   assert.equal(post.company, 'Anthropic'); assert.equal(post.description, 'SQL');
-  await assert.rejects(lookupPosting('https://example.com/123'), /direct Greenhouse/);
+  await assert.rejects(lookupPosting('https://example.com/123'), /direct links on Greenhouse/);
   await assert.rejects(lookupPosting('https://jobs.ashbyhq.com/linear/missing', [], async () => ({ ok: true, json: async () => ({ jobs: [] }) })), /no longer listed/);
 });
 
 test('every starter board is complete and listed once', () => {
   assert.ok(boards.length >= 30);
   assert.equal(new Set(boards.map(b => b.provider + b.slug)).size, boards.length);
-  for (const b of boards) assert.ok(b.name && /^[-\w.]+$/.test(b.slug) && ['Greenhouse', 'Ashby', 'Lever'].includes(b.provider), JSON.stringify(b));
+  for (const b of boards) assert.ok(b.name && /^[-\w.]+$/.test(b.slug) && ['Greenhouse', 'Ashby', 'Lever', 'SmartRecruiters', 'Workable', 'Recruitee'].includes(b.provider), JSON.stringify(b));
 });
 
 test('the text of a Word file is read, and other files are refused', () => {

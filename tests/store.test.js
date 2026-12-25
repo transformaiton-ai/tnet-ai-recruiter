@@ -10,12 +10,12 @@ const { tempDir, tempStore } = require('./helpers');
 
 test('a new data folder gets the full schema and survives reopening', t => {
   const s = tempStore(t);
-  assert.equal(s.version, 1);
+  assert.equal(s.version, 3);
   const tables = s.all("SELECT name FROM sqlite_master WHERE type='table'").map(r => r.name);
   for (const name of ['profile', 'fact', 'experience', 'story', 'preference', 'career_route', 'resume', 'source', 'job', 'job_listing', 'application', 'application_event', 'qa', 'pending_question', 'thread', 'message', 'draft', 'contact', 'interview', 'ai_run', 'setting']) assert.ok(tables.includes(name), name);
   s.saveSetting('x', { a: 1 }); s.close();
   const again = new Store(s.dir);
-  try { assert.deepEqual(again.setting('x'), { a: 1 }); assert.equal(again.version, 1); } finally { again.close(); }
+  try { assert.deepEqual(again.setting('x'), { a: 1 }); assert.equal(again.version, 3); } finally { again.close(); }
 });
 
 test('data from a newer version is refused and left alone', t => {
@@ -44,10 +44,10 @@ test('daily backups open as real databases, run once a day and keep 14 days', t 
   const s = tempStore(t);
   s.run('INSERT INTO preference VALUES(?,?)', 'city', 'Irvine');
   for (let d = 1; d <= 20; d++) s.dailyBackup(new Date(2026, 0, d, 12));
-  s.backup('before-v2');
+  s.backup('before-v9');
   const files = fs.readdirSync(path.join(s.dir, 'backups')).sort();
   assert.equal(files.length, 15);
-  assert.ok(files.includes('recruiter-before-v2.sqlite'));
+  assert.ok(files.includes('recruiter-before-v9.sqlite'));
   assert.ok(!files.includes('recruiter-2026-01-06.sqlite') && files.includes('recruiter-2026-01-07.sqlite') && files.includes('recruiter-2026-01-20.sqlite'));
   const copy = new DatabaseSync(path.join(s.dir, 'backups', 'recruiter-2026-01-20.sqlite'));
   assert.equal(copy.prepare('SELECT value FROM preference').get().value, 'Irvine'); copy.close();

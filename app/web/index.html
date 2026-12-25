@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; font-src 'self'; script-src 'self'">
   <title>TNet AI Recruiter</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -16,6 +16,7 @@
     <header class="top">
       <div class="switch" role="group" aria-label="Mode"><button data-mode="live">Live</button><button data-mode="practice">Practice</button></div>
       <span id="modeNote" class="note"></span>
+      <span id="workNote" class="working" role="status"></span>
       <button id="planPill" class="pill" data-go="settings"></button>
       <button id="askBtn" class="btn" data-act="chat" aria-expanded="false" aria-controls="chat">Ask Alo</button>
     </header>
@@ -32,11 +33,19 @@
       <span class="grow"></span>
       <span id="version"></span>
       <button id="tnet-update" type="button" title="Check GitHub for a newer version">UPDATE TO LATEST</button>
-      <a href="https://www.transformaiton.net" target="_blank" rel="noopener">transformaiton.net</a>
+      <a href="https://www.transformaiton.net/tools" target="_blank" rel="noopener">More free tools</a>
       <a href="https://www.transformaiton.net/tools/tnet-ai-recruiter" target="_blank" rel="noopener">Help</a>
     </footer>
   </div>
+  <dialog id="dlg"></dialog>
+  <div id="tip" class="tip" hidden></div>
   <div id="toast" class="toast" role="status" hidden></div>
+  <script src="mic.js"></script>
+  <script src="core.js"></script>
+  <script src="screens-ready.js"></script>
+  <script src="screens-work.js"></script>
+  <script src="screens-land.js"></script>
+  <script src="screens-settings.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "id": "tnet-ai-recruiter",
   "name": "TNet AI Recruiter",
-  "version": "0.1.0",
+  "version": "0.10.3",
   "description": "Your own AI recruiter: finds jobs, prepares applications and gets you ready for interviews, on your own AI plan",
   "repo": "transformaiton-ai/tnet-ai-recruiter",
   "help": "https://www.transformaiton.net/tools/tnet-ai-recruiter",
@@ -12,8 +12,8 @@
   "afterInstall": [
     "TNet AI Recruiter is open, and there is a shortcut on the Desktop. Closing the window keeps it running in the tray, next to the clock.",
     "It uses the AI plan of the assistant that installed it (Claude Code = their Claude plan, Codex = their ChatGPT plan). No API key.",
-    "This is an early build (milestone 0): the app shell, settings, database, practice job board and connection checks.",
-    "Open Settings and press Test my plan, then follow the connection checks for Chrome and mail.",
+    "Start with Practice, at the top of the window: pretend jobs, forms and mail, so everything can be tried without sending anything real.",
+    "Then switch to Live, open Career profile and add a resume. Home always shows the next step.",
     "Help: https://www.transformaiton.net/tools/tnet-ai-recruiter"
   ]
 }

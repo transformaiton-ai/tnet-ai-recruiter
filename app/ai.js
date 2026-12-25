@@ -2,7 +2,7 @@
 // user already pays for (Claude Code, Codex for ChatGPT, or Gemini CLI), signed in with that plan.
 //
 //   think()     one question, one answer, no tools (writing, scoring, chat)
-//   runAgent()  a Claude job that may use a short, named list of tools (Chrome, mail, calendar)
+//   runAgent()  a Claude job that may use a short, named list of tools (mail, calendar)
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -299,7 +299,7 @@ async function test(plan, { model, meter } = {}) {
 // ---------- agent jobs (Claude installs) ----------
 // The agent gets no command line and no file access: --tools '' removes every built-in tool, and
 // dontAsk refuses anything that isn't on the allowed list instead of waiting for an answer.
-function agentArgs({ chrome = false, connectors = false, allowedTools = [], maxTurns = 20, model, effort, rulesFile }) {
+function agentArgs({ chrome = false, connectors = false, allowedTools = [], maxTurns = 20, model, effort, rulesFile, settings }) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk', '--setting-sources', '', '--max-turns', String(maxTurns)];
   args.push(chrome ? '--chrome' : '--no-chrome');
   // Mail and calendar tools come from the user's claude.ai account and are loaded through ToolSearch.
@@ -309,6 +309,7 @@ function agentArgs({ chrome = false, connectors = false, allowedTools = [], maxT
   if (model) args.push('--model', model);
   if (effort) args.push('--effort', effort);
   if (rulesFile) args.push('--append-system-prompt-file', rulesFile);
+  if (settings) args.push('--settings', JSON.stringify(settings)); // the guard that checks every call of a job that may send or change something
   return args;
 }
 
@@ -317,7 +318,7 @@ function runAgent({ prompt, cwd, kind = 'agent', model, effort = 'medium', timeo
   if (!file) return Promise.reject(missingTool('claude'));
   const startedAt = new Date().toISOString();
   // Without this, an unattended run starts before the mail and calendar connectors have connected.
-  const env = planEnv(opts.connectors ? { MCP_CONNECTION_NONBLOCKING: '0' } : {});
+  const env = planEnv({ ...(opts.connectors ? { MCP_CONNECTION_NONBLOCKING: '0' } : {}), ...(opts.settings ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }); // the guard runs on the app's own runtime
   const job = run(file, agentArgs({ ...opts, model, effort }), { input: prompt, cwd, env, timeoutMs,
     onLine: onEvent && (l => { let j; try { j = JSON.parse(l); } catch { return; } onEvent(j, () => job.stop()); }) });
   const log = extra => meter({ kind, plan: 'claude', model: model || 'default', effort, startedAt, endedAt: new Date().toISOString(), ref, ...extra });
@@ -350,4 +351,4 @@ function listTools({ chrome = false, connectors = false, cwd, timeoutMs = 60000 
   });
 }
 
-module.exports = { PLANS, EFFORTS, effortFor, findBin, planEnv, classify, extractJson, readClaude, readCodex, ladder, think, test, agentArgs, runAgent, listTools, run, stopAll };
+module.exports = { spawnBin, stopTree, PLANS, EFFORTS, effortFor, findBin, planEnv, classify, extractJson, readClaude, readCodex, ladder, think, test, agentArgs, runAgent, listTools, run, stopAll };

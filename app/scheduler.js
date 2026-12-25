@@ -1,0 +1,39 @@
+// What happens by itself while the app is open (SPEC 4.6). Called twice a minute; starts one AI job at a
+// time. Hunting, mail and reports run only on the live desk; reminders and Autopilot run on the current one.
+const inbox = require('./mail/inbox');
+const hunt = require('./discovery/hunt');
+const dash = require('./insights/dashboard');
+const prep = require('./interviews/prep');
+const P = require('./profile/profile');
+const { now, localDay } = require('./text');
+
+const due = (last, minutes, at = Date.now()) => !last || at - Date.parse(last) >= minutes * 60000;
+const huntDue = (last, every, d = new Date()) => (every === 24 ? !last || localDay(new Date(last)) !== localDay(d) : due(last, every * 60, +d)); // "every day" means the morning, not a day later to the minute
+const reportDue = (last, d = new Date()) => { const sunday = new Date(d); sunday.setHours(18, 0, 0, 0); sunday.setDate(sunday.getDate() - sunday.getDay()); if (sunday > d) sunday.setDate(sunday.getDate() - 7); return !last || Date.parse(last) < +sunday; };
+
+function reminders(desk, at = now()) {
+  const { store, ctx } = desk, list = store.all('SELECT * FROM reminder WHERE done_at IS NULL AND due_at<=? ORDER BY due_at', at);
+  for (const r of list) { store.run('UPDATE reminder SET done_at=? WHERE id=?', now(), r.id); if (Date.parse(at) - Date.parse(r.due_at) < 6 * 3600e3) ctx.notify('reminder', { id: r.ref, text: r.text, reminder: r.kind }); } // very old ones, from while the computer was off, are dropped
+  return list.length;
+}
+// An interview gets its prep pack when it is booked, and a fresh one the day before.
+function packDue(desk, at = Date.now()) {
+  return desk.store.all("SELECT id, starts_at, prep_pack_md FROM interview WHERE status IN ('booked','moved') AND starts_at>?", new Date(at).toISOString()).find(i => { if (desk.packed?.has(i.id + (Date.parse(i.starts_at) - at < 86400e3 ? 'b' : 'a'))) return false; if (!i.prep_pack_md) return true; const made = Date.parse(JSON.parse(i.prep_pack_md).made); return Date.parse(i.starts_at) - at < 86400e3 && at - made > 36 * 3600e3; }) || null;
+}
+async function tick(desk, { live, job, last, save, findMail }) {
+  const { ctx, store } = desk, s = ctx.settings(); reminders(desk); if (live !== desk) reminders(live); if (s.paused) return false;
+  if (s.weeklyReport && !desk.practice && reportDue(last.report)) { save('report'); const r = dash.weekly(store); if (r.applied || r.found) ctx.notify('report', { text: 'Your weekly report is ready.' }); }
+  if (!desk.practice && last.daily !== localDay()) { save('daily', localDay()); dash.age(store); if (P.contactReady(store)) await dash.draftFollowUps(ctx); }
+  const d = new Date(), limited = Date.parse(store.setting('limitUntil', '')) > Date.now(); if (limited) return false;
+  const p = desk.autopilot.pick(); if (p) await job('apply', () => desk.autopilot.work(p.id, p.o)).catch(e => { if (!/already running/.test(e.message)) throw e; desk.autopilot.ask(p.id); });
+  if (p && desk.autopilot.batch?.listed) return true; // the approved list goes first; everything else waits until it is done
+  if (!desk.practice) {
+    // Looks once a day whether a mailbox is connected on claude.ai. It only looks at the list of connections.
+    if (findMail && s.plan === 'claude' && !s.mailServer && P.contactReady(store) && due(last.connect, 24 * 60)) { save('connect'); await job('check mail', () => findMail()).catch(e => console.error('connectors', e.message)); }
+    if (s.huntEvery && d.getHours() >= 7 && d.getHours() < 21 && huntDue(last.hunt, s.huntEvery) && hunt.searches(store).length) { save('hunt'); await job('hunt', () => hunt.hunt(ctx)); ctx.notify('hunt', { text: store.setting('lastHunt').added }); }
+    if (s.inboxEvery && desk.connector().mail && P.contactReady(store) && due(last.inbox, s.inboxEvery)) { save('inbox'); await job('inbox', () => inbox.check(ctx)); }
+  }
+  const i = P.counts(store).verified ? packDue(desk) : null; if (i) { (desk.packed ||= new Set()).add(i.id + (Date.parse(i.starts_at) - Date.now() < 86400e3 ? 'b' : 'a')); await job('prep', () => prep.pack(ctx, { interviewId: i.id })); }
+  return !!p;
+}
+module.exports = { tick, due, huntDue, reportDue, reminders, packDue };

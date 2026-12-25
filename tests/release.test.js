@@ -54,15 +54,15 @@ test('every version number and identity agrees', () => {
 test('the page loads only its own files and no inline script', () => {
   const html = read('app/web/index.html');
   assert.match(html, /default-src 'none'/); assert.ok(!/<script>|\son\w+=/.test(html));
-  const text = html + read('app/web/styles.css') + read('app/web/app.js');
+  const text = html + read('app/web/styles.css') + fs.readdirSync(path.join(root, 'app/web')).filter(f => f.endsWith('.js')).map(f => read('app/web/' + f)).join('\n');
   for (const [, f] of text.matchAll(/(assets\/[\w.-]+\.(?:png|webp|woff2))/g)) assert.ok(fs.existsSync(path.join(root, 'app/web', f)), f);
-  assert.ok(!/https?:\/\/(?!www\.transformaiton\.net|claude\.ai)/.test(text));
+  assert.ok(!/https?:\/\/(?!www\.transformaiton\.net|claude\.ai|jobs\.lever\.co\/company)/.test(text));
 });
 
 test('Alo is told the truth about this version, and answers without a plan too', () => {
   const plans = Object.fromEntries(Object.entries(ai.PLANS).map(([k, p]) => [k, { ...p, found: false }]));
-  const state = { plans, probes: {}, settings: { plan: 'claude', effort: 'max', mode: 'live', recruiterBrowserId: '' } };
+  const state = { plans, settings: { plan: 'claude', effort: 'max', mode: 'live', mailServer: '' } };
   const p = alo.prompt({ history: [], text: 'Apply for me', state });
-  assert.match(p, /You cannot click, search, apply or send/); assert.match(p, /Still being built/); assert.match(p, /not checked yet/);
+  assert.match(p, /You cannot click, search, apply or send/); assert.match(p, /stops before Submit/); assert.match(p, /Mailbox: not picked/);
   assert.match(alo.localReply('What about LinkedIn?', state), /stay off/); assert.match(alo.localReply('hello', state), /Test my plan/);
 });

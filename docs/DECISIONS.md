@@ -1,84 +1,82 @@
 # Decisions
 
-Read this file at the start of every milestone. A choice written here wins over the default in SPEC.md section 2.
+Read this file before every change. A choice written here wins over the default in SPEC.md section 2.
 
 ## Chosen by Royal
 
 | Date | Choice |
 |---|---|
-| 2026-12-23 | **D4, stricter than the spec:** LinkedIn and Indeed stay off for **searching as well as applying** until the user reads and accepts the warning. Accepting only unlocks the switches; both still start off. The database itself refuses to switch them on before that. |
+| 2026-12-23 | **D4, stricter than the spec:** LinkedIn and Indeed stay off for **searching as well as applying** until the user reads and accepts the warning. Accepting only unlocks the switches; both still start off. |
 | 2026-12-23 | GitHub work for this project uses the `transformaiton-ai` account. |
+| 2026-12-23 | M0 passed. Milestones 1 to 12 are built in one go, so the whole app can be tried before suggestions. |
+| 2026-12-24 | **Alo applies in the user's own Chrome**, through the Claude extension and the user's Claude plan, because that is where the user is signed in. This replaces the spec's point on browsers and our own window, which stays as the second choice. |
+| 2026-12-24 | **The day starts with a list:** the best jobs, as many as the plan allows. The user takes out what they don't like, the next best moves up, and one yes sends them all. That yes counts as pressing Submit for each of them. |
+| 2026-12-24 | **Do not disturb:** Alo works through the whole list and asks every open question at the end, one after the other. Each answer is remembered. |
+| 2026-12-24 | **Plans:** 10 applications a day are free, Pro is 20 for $4.99 a month, VIP is 40 for $9.99 a month. Pro and VIP are switched on with a code. |
+| 2026-12-25 | **The three plans are Free (10 a day), PRO (20) and HIRED (40).** HIRED is the new name of VIP; the prices stay. |
+| 2026-12-24 | After a resume is read, the user confirms the page part by part. The career interview and the career routes open only after that. "What you want" has answers to choose from, no free text. |
+| 2026-12-24 | "Optimize my resume for each job" is a switch, on at first. The user can add a photo, and Alo can improve the user's LinkedIn page. |
+| 2026-12-24 | **"Tick I certify this is true for me"** is a switch, off at first. It covers statements that the user's information is true, and nothing else. This softens D6 of the spec for that one kind of box. |
+| 2026-12-25 | The same switch also covers truth boxes that add a warning: false information can cost the application or the job. Other consequences, like fines, court or perjury, still wait for the user. |
 
 ## Built on the spec's default, still open to change
 
 | Topic | What is built |
 |---|---|
-| Name | TNet AI Recruiter, `tnet-ai-recruiter`. Royal has used this name but has not formally picked from the list in the spec. |
-| D1 | A new project. Jobs Finder is untouched. |
-| D2, D3, D5 to D12 | The spec's safe defaults. Nothing in M0 applies, sends or records anything. |
-| Effort | Starts at Max. Two exceptions: Test my plan runs at Low, and Ask Alo uses Medium when the setting is Extra high or Max, so an answer takes seconds. |
+| Name | TNet AI Recruiter, `tnet-ai-recruiter`. Not formally picked from the list in the spec. |
+| D1 | A new project. Jobs Finder is untouched. Its saved jobs, notes, documents and profile can be imported; its data is only read. |
+| D2 Autopilot | Off at first, and separate from the daily list. "You press Submit on every one" is its default. The user can choose "after 5 checked ones" or "by himself". |
+| D3 Coach | Live notes are the default. The interviewer is only heard after both confirmations for that one session. |
+| D5 to D12 | The spec's safe defaults. |
+| Effort | Starts at Max for the main resume, letters, routes and prep packs. The resume for one job is capped at High: 15 seconds in place of 2 to 3 minutes, with the same checks, and a list of 40 would otherwise take a day. Quick work (scores, mail, chat) is capped at Medium. |
+| Saved answers | "Use my saved answers for legal and personal questions" is off at first. When it is on, work permission, visa and voluntary questions are answered from what the user saved, or with "I don't wish to answer". |
+| Accounts on new sites | Alo opens the page and fills in name and email. The user chooses the password, accepts the terms and presses the button. |
+| Photo | Never in a resume that goes into a form. It is a separate PDF the user saves. |
 
-## Where M0 differs from the spec, and why
+## Where the app differs from the spec, and why
 
-- **Baby Proof 2.1.1 is the base, not 2.0.0.** It is the newest version and its updater is safer.
-- **There is no `release.json`.** Baby Proof's updater doesn't use one. It checks every downloaded file against the hashes Git keeps for one exact commit, which gives the same protection with nothing to maintain.
-- **An unpublished project counts as "up to date".** GitHub answers "not found" until the first release, and the copied updater showed that as an error.
-- **Three starter boards were removed:** Plaid, Speechmatics and Safari AI. Their public job lists answered "not found" on 2026-12-23. 35 remain.
-- **Uninstalling keeps the user's data.** The copied uninstaller deleted the whole TNet folder when the last tool was removed, which would have taken the saved data with it.
+1. **In Chrome, Claude carries the steps and the app decides them.** The spec let Claude read pages and fill forms itself. In the app, `app/browser/chrome.js` starts one small Claude run with the Chrome extension. The app's code works out each step (open this page, fill these fields, press this button) and a hook puts it into Claude's tool call. The page's answer goes to the app, and Claude only gets "step 7 is done, call this tool next". So the rules (never sign, never type a password, never send unasked) stay code, a malicious posting has no AI to talk to, and one form costs about as much of the plan as a short chat message. A step takes about 11 seconds, a four-page form 2 to 3 minutes.
+2. **Alo's own window is still there** for people without a Claude plan or without Chrome, and always for Indeed. A site may treat it like a new device and ask for a check, which only the user can do.
+3. **Documents are checked twice.** First by code: every sentence must cite confirmed facts, and numbers, names and skills must match them. Then the AI compares each sentence with the facts it cites, because code alone misses a rewording that changes the meaning. Can be switched off under Settings.
+4. **Mail and calendar go through the user's own AI plan** and its connectors, with a hook that refuses every sending or changing call that isn't the exact approved one. Connectors that can't send get a saved draft instead.
+5. **Interview audio is not kept.** It is turned into text on the computer and thrown away. The transcript stays.
+6. **Speech needs a download** (148 MB or more), only after the user presses Download. Everything else works without it.
+7. **Three starter boards were removed:** Plaid, Speechmatics and Safari AI answered "not found" on 2026-12-23. With the ones added since, there are 52.
+8. **Uninstalling keeps the user's data.**
+9. **An unpublished project counts as "up to date"** in the updater, and there is no `release.json`: every downloaded file is checked against the hashes Git keeps for one exact commit.
 
-## Proposed for later milestones, needs Royal's yes
+## Rules that are enforced in code
 
-1. **How the browser agent reports back (M5, M6).** The spec gives the agent a command line limited to one script. I suggest a small set of fixed actions instead (a local tool server the app starts for the run), with no command line at all. A malicious job posting then has nothing to misuse.
-2. **A second check on documents (M2).** The spec's truth guard is code that matches facts. I suggest adding a second AI pass that compares each sentence with the verified facts, because code alone misses a rewording that changes the meaning.
+| Rule | Where |
+|---|---|
+| LinkedIn and Indeed: no search, no form, no sign-in check before the warning is accepted | `app/discovery/sources.js`, `app/apply/engine.js`, `app/boards/setup.js`, and a CHECK in the database |
+| Signatures, agreements, ID numbers and passwords are never filled in | `app/apply/fields.js` |
+| A box is ticked for the user only if they turned on `truthBoxes` (off at first), every word of it is about their information being true or warns that false information can cost the application or the job, and the page shows no legal words next to it. Never where the user submits, like USAJOBS | `app/apply/truth.js`, `mayTickTruth` in `app/apply/engine.js` |
+| Work permission, sponsorship and equal-opportunity answers are only suggested, and confirmed by the user on every form, unless the user turned on "Use my saved answers" (off at first) | `app/qa/library.js`, `app/apply/fields.js`, `app/apply/engine.js` |
+| Nothing is sent without a yes: Submit pressed by the user, the job approved on the daily list, or Autopilot set to send by itself | `app/apply/engine.js`, `app/apply/daily.js` |
+| Claude in Chrome can only make the call the app prepared, and never sees what a page says | `app/browser/chrome.js`, `app/agent/carrier.js` |
+| After Submit was pressed, an application never goes back in line by itself. If it is unclear whether it went through, the user is asked to look | `submit` in `app/apply/engine.js` |
+| A button in the user's Chrome is pressed once per press, also when Chrome's answer got lost | `once` in `app/browser/page.js` |
+| Not more applications a day than the plan allows | `app/plans.js`, `app/apply/autopilot.js` |
+| The interview and the routes wait until every part of the resume is confirmed | `app/profile/review.js` |
+| The LinkedIn helper opens LinkedIn only after the warning is accepted, fills a box only with approved text, and never presses Save | `app/boards/linkedin.js` |
+| The home zip code never leaves the computer. Distances come from a table in the app | `app/discovery/distance.js`, `app/profile/interview.js` |
+| Government applications are always submitted by the user | `app/apply/engine.js` |
+| A resume, letter, answer or profile may only state confirmed facts | `app/resume/guard.js` |
+| A robot check or a warning about automated activity stops that site for the day | `app/apply/engine.js` |
+| Mail goes out only with the approved text to the approved address | `app/mail/inbox.js`, `app/agent/guard.js` |
+| Card, bank and government ID numbers are refused in saved answers and in mail | `app/qa/library.js`, `app/mail/inbox.js` |
+| Practice never touches live data, mail or sites | `app/desk.js` |
 
-## Check 1: can Alo drive Chrome?
+## Plans and codes
 
-**What is known (2026-12-23, Claude Code 2.1.357, Windows 11):**
+- A code is a signed note with the plan, the last day and a number. `scripts/make-code.cjs` makes them with a private key that is only on Royal's computer, outside this project. The app holds the public half (`app/plan-key.json`) and checks codes without the internet.
+- The code is open, so somebody who can program can remove the limit. That is the price of open source and of having no server. It stops nobody who is determined, and reminds everybody else.
+- **The app sells itself, never AI.** Anthropic's terms for Claude Code (read on 2026-12-24) don't allow another company to resell Claude, to offer Claude sign-in in its own product, or to send work through people's plans for them. A person who runs Claude Code on their own computer with their own plan is fine, and that is what the app does. Limits on plans assume ordinary use by one person. **Ask Anthropic to confirm before selling PRO and HIRED.** Don't use Claude's name or logo in the name or logo of this product.
 
-- `claude -p --chrome` starts unattended and loads 20 Chrome tools in about 5 seconds, with all command-line and file tools switched off.
-- Which browser to use is chosen with two tools, `list_connected_browsers` and `select_browser`. There is no command-line option for it.
-- Claude Code's documentation says Chrome runs in a visible window, and that Claude pauses at sign-in pages and CAPTCHAs. It says nothing about minimized windows.
+## What is known about connections
 
-**Window open:**
-
-<!-- probe:chrome -->
-**Last run of the check (2026-12-23): not finished, there is no Recruiter profile in Chrome yet**
-
-- The unattended run started, saw the Chrome tools and found a connected browser: the personal profile.
-- Nothing was opened in it. The check only runs in a Recruiter profile, which is step 1 under Settings > Connections.
-<!-- /probe:chrome -->
-
-**Window minimized:**
-
-<!-- probe:chrome-minimized -->
-Not run yet.
-<!-- /probe:chrome-minimized -->
-
-## Check 2: can Alo read mail and calendar?
-
-**What is known:**
-
-- Connectors from claude.ai do reach an unattended run, but by default the run starts before they have connected and sees none of them. Setting `MCP_CONNECTION_NONBLOCKING=0` makes it wait, about 6 seconds. The app does this.
-- One connector tool (Claude Academy, a harmless search) was called successfully this way.
-
-<!-- probe:mail -->
-**Last run of the check (2026-12-23): mail and calendar are not both connected**
-
-- Mail tools an unattended run can use: none
-- Calendar tools: none
-<!-- /probe:mail -->
-
-## Check 3: what can Codex do?
-
-**What is known (codex-cli 0.180.0, signed in with ChatGPT):** its features `browser_use`, `computer_use` and `apps` are listed as stable and on, and its Chrome extension helper is registered on this computer.
-
-<!-- probe:codex -->
-**Last run of the check (2026-12-23): Codex answered**
-
-- Browser tools: mcp__cua_repl.js
-- Mail tools: mcp__codex_apps__gmail, mcp__codex_apps__microsoft_outlook_email
-- Calendar tools: mcp__codex_apps__google_calendar, mcp__codex_apps__microsoft_outlook_calendar
-- These are the names Codex reports. None of them was used.
-<!-- /probe:codex -->
-
-**What it means:** Codex may be able to do the browser and mail work too, which the spec left open (D10). That needs a real trial in M5 before anything is built on it. Until then, browser features need the Claude plan.
+- **Chrome.** Needs Chrome, the Claude extension signed in with the same account, and a Claude plan. Tested on 2026-12-24 with the practice site only. Claude's documents say it stops at sign-in pages and robot checks. They say nothing on long runs without a person.
+- **LinkedIn and Indeed** forbid automation and can restrict an account. The warning stays.
+- **Mail and calendar (Claude plan).** Connectors from claude.ai reach the app's runs, but only with `MCP_CONNECTION_NONBLOCKING=0`; otherwise the run starts before they connect. No Gmail or Google Calendar was connected on 2026-12-23, so real mail is untested.
+- **Codex** reports Gmail, Outlook and calendar tools. None of them was tried.

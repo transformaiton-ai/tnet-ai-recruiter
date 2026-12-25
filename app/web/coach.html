@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'">
+  <title>Interview coach</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="coach">
+  <header><b id="mode"></b><span id="clock">0:00</span><span id="levels"><i id="you" title="Your voice"></i><i id="them" title="Their voice"></i></span><span class="grow"></span><button class="btn small" id="help">I need help</button><button class="btn small" id="freeze" aria-pressed="false">Hold</button><button class="btn small" id="hide">Hide</button><button class="btn small" id="stop">End</button></header>
+  <main id="cue"><p id="question"></p><ul id="lines"></ul><p id="status" role="status"></p></main>
+  <footer id="said"></footer><p id="keys"></p>
+  <script src="mic.js"></script>
+  <script src="coach.js"></script>
+</body>
+</html>

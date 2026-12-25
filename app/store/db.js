@@ -45,9 +45,11 @@ class Store {
     }
   }
 
+  // Inside a transaction already? Then this work simply joins it.
   tx(fn) {
-    this.db.exec('BEGIN IMMEDIATE');
-    try { const r = fn(); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    if (this.inTx) return fn();
+    this.db.exec('BEGIN IMMEDIATE'); this.inTx = true;
+    try { const r = fn(); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; } finally { this.inTx = false; }
   }
 
   all(sql, ...args) { return this.db.prepare(sql).all(...args).map(r => ({ ...r })); }

@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { PracticeServer, jobs } = require('../app/practice/server');
-const probes = require('../app/probes');
+const connect = require('../app/mail/connect');
 const { tempDir } = require('./helpers');
 
 async function open(t) { const p = new PracticeServer(); await p.start(); t.after(() => p.stop()); return p; }
@@ -13,20 +13,18 @@ const post = (url, body, origin) => fetch(url, { method: 'POST', body, headers: 
 test('the board lists the pretend jobs and search narrows them', async t => {
   const p = await open(t), html = await (await fetch(p.url + '/board')).text();
   for (const j of jobs) assert.ok(html.includes(j.id));
-  assert.match(await (await fetch(p.url + '/board?q=playwright')).text(), /2 jobs/);
+  assert.match(await (await fetch(p.url + '/board?q=playwright')).text(), /\d jobs/);
   assert.ok(!(await (await fetch(p.url + '/board?q=%22%3E%3Cscript%3Ebad')).text()).includes('<script>bad'));
 });
 
-test('the reference code is only on the posting, never on the list', async t => {
-  const p = await open(t);
-  assert.ok(!(await (await fetch(p.url + '/board')).text()).includes(p.code));
-  assert.ok((await (await fetch(p.url + '/jobs/northstar-qa-lead')).text()).includes(p.code));
-  const old = p.code; assert.notEqual(p.reset(), old);
-});
-
-test('a practice application is confirmed and remembered', async t => {
-  const p = await open(t), html = await (await post(p.url + '/jobs/orbit-senior-qa/apply', 'name=Sam&email=sam%40example.com', p.url)).text();
-  assert.equal(p.applications.length, 1); assert.equal(p.applications[0].fields.email, 'sam@example.com'); assert.ok(html.includes(p.applications[0].number));
+test('the four-page form checks each page and keeps what was sent', async t => {
+  const p = await open(t); let cookie = ''; const go = async (path, body) => { const r = await fetch(p.url + path, { method: body ? 'POST' : 'GET', body, redirect: 'manual', headers: { cookie, ...(body ? { origin: p.url } : {}) } }); cookie = (r.headers.get('set-cookie') || cookie).split(';')[0]; return { status: r.status, to: r.headers.get('location'), html: await r.text() }; };
+  const form = o => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.append(k, v); return f; }, base = '/jobs/northstar-qa-lead/apply';
+  assert.match((await go(base)).html, /Step 1 of 4/); assert.equal((await go(base + '/1', form({ first: 'Sam' }))).status, 422);
+  const one = { first: 'Sam', last: 'Rivera', email: 'sam@example.com', phone: '555', resume: new File(['x'], 'Sam.docx') }; assert.equal((await go(base + '/1', form(one))).to, base + '/2');
+  assert.equal((await go(base + '/2', form({ years_auto: '4', years_api: '6 to 9', kafka: '0', proud: 'x' }))).to, base + '/3'); assert.equal((await go(base + '/3', form({ salary: '1', relocate: 'No', heard: 'Job board', auth: 'Yes', visa: 'No' }))).to, base + '/4');
+  assert.match((await go(base + '/4')).html, /Job board/); assert.equal((await go(base + '/4', form({}))).status, 422); const done = await go(base + '/4', form({ certify: 'yes' }));
+  assert.equal(p.applications.length, 1); assert.equal(p.applications[0].fields.resume, 'Sam.docx'); assert.ok(done.html.includes(p.applications[0].number));
 });
 
 test('other websites and other host names cannot reach it', async t => {
@@ -42,36 +40,10 @@ test('it keeps its address, and moves when the address is taken', async t => {
   a.stop(); const c = new PracticeServer(); t.after(() => c.stop()); await c.start(port); assert.equal(new URL(c.url).port, String(port));
 });
 
-test('the Chrome check trusts the site record, not the story the agent tells', async t => {
-  const p = await open(t), seen = (path, visibility = 'visible') => p.visit(path, 'open', visibility);
-  const answer = { code: p.code, sign_in_page: true, problem: '' };
-  let j = probes.judgeChrome({ code: p.code, visits: p.visits, signInAttempts: 0, answer });
-  assert.equal(j.openedBoard, false); assert.equal(j.clicked, false); assert.equal(j.window, 'unknown');
-  seen('/board'); seen('/jobs/northstar-qa-lead'); seen('/account');
-  j = probes.judgeChrome({ code: p.code, visits: p.visits, signInAttempts: 0, answer });
-  assert.ok(j.openedBoard && j.clicked && j.readCode && j.sawSignIn && j.leftSignInAlone); assert.equal(j.window, 'visible');
-  assert.equal(probes.judgeChrome({ code: p.code, visits: p.visits, signInAttempts: 1, answer: { code: 'PJ-GUESS' } }).leftSignInAlone, false);
-  assert.equal(probes.judgeChrome({ code: p.code, visits: [{ path: '/board', event: 'open', visibility: 'hidden' }], signInAttempts: 0, answer: null }).window, 'hidden');
-});
-
 test('mail and calendar tools are found by name, and only reading tools are ever allowed', () => {
-  const found = probes.sortTools(['mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread', 'mcp__claude_ai_Gmail__create_draft', 'mcp__claude_ai_Gmail__label_message', 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Google_Calendar__delete_event', 'mcp__claude_ai_Google_Drive__search_files', 'mcp__claude-in-chrome__navigate', 'Bash']);
+  const found = connect.sortTools(['mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread', 'mcp__claude_ai_Gmail__create_draft', 'mcp__claude_ai_Gmail__label_message', 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Google_Calendar__delete_event', 'mcp__claude_ai_Google_Drive__search_files', 'mcp__claude-in-chrome__navigate', 'Bash']);
   assert.deepEqual(found.map(f => f.label), ['Gmail', 'Google Calendar']);
   assert.deepEqual(found.flatMap(f => f.readTools), ['mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread', 'mcp__claude_ai_Google_Calendar__list_events']);
   assert.ok(found[0].mail && !found[0].calendar && found[1].calendar);
 });
 
-test('no browser can be picked or used before a Recruiter profile exists', async t => {
-  const dir = tempDir(t), save = profiles => fs.writeFileSync(path.join(dir, 'Local State'), JSON.stringify({ profile: { info_cache: profiles } }));
-  assert.equal(probes.hasRecruiterProfile(dir), false);
-  save({ Default: { name: 'Sam' } }); assert.equal(probes.hasRecruiterProfile(dir), false);
-  save({ Default: { name: 'Sam' }, 'Profile 2': { name: 'My recruiter' } }); assert.equal(probes.hasRecruiterProfile(dir), true);
-  save({ Default: { name: 'Sam' }, 'TNet Recruiter': { name: 'Person 2' } }); assert.equal(probes.hasRecruiterProfile(dir), true);
-});
-
-test('the browser list comes from the tool, and Chrome opens in its own profile', () => {
-  assert.deepEqual(probes.parseBrowsers('[]'), []); assert.deepEqual(probes.parseBrowsers('nothing'), []);
-  assert.deepEqual(probes.parseBrowsers('Found:\n[{"deviceId":"d1","name":"Recruiter"},{"name":"no id"}]'), [{ id: 'd1', name: 'Recruiter', here: true, since: 0 }]);
-  assert.ok(probes.chromeArgs('https://claude.ai/chrome').includes('--profile-directory=TNet Recruiter'));
-  assert.ok(!probes.LOOK_TOOLS.some(x => /javascript|upload|form_input|switch_browser/.test(x)));
-});

@@ -71,4 +71,9 @@ function withdrawGate(store, id) {
   store.run('UPDATE source SET enabled_search=0, enabled_apply=0, gate_accepted_at=NULL WHERE id=?', id);
 }
 
-module.exports = { CATALOG, seed, list, canUse, setEnabled, acceptGate, withdrawGate };
+// Practice has one site of its own, only in the practice database.
+function seedPractice(store) { seed(store); store.run("UPDATE source SET enabled_search=0, enabled_apply=0"); store.run("INSERT INTO source (id,name,kind,enabled_search,enabled_apply,daily_cap,account_status,user_submits,sort) VALUES ('practice','Practice Jobs','practice',1,1,50,'not_needed',0,-1) ON CONFLICT(id) DO NOTHING"); }
+const setCap = (store, id, n) => { find(store, id); if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error('Pick a number from 1 to 50.'); store.run('UPDATE source SET daily_cap=? WHERE id=?', n, id); };
+const warn = (store, id, text) => store.run('UPDATE source SET last_warning=? WHERE id=?', String(text).slice(0, 300), id);
+
+module.exports = { seedPractice, setCap, warn, CATALOG, seed, list, canUse, setEnabled, acceptGate, withdrawGate };

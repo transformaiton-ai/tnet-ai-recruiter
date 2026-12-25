@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('recruiter', {
     return r.value;
   },
   onState: fn => ipcRenderer.on('state', (_e, s) => fn(s)),
+  on: (name, fn) => { if (['go', 'say', 'question', 'coach'].includes(name)) ipcRenderer.on(name, (_e, ...a) => fn(...a)); },
 });
 
 // TNet footer button: UPDATE TO LATEST. This isolated preload owns the button; page scripts never

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'">
+  <title>Alo has a question</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="popup">
+  <header><img src="assets/mascot-01-hello.png" alt=""><div><b>Alo has a question</b><small id="about"></small></div><button id="later" class="iconbtn" aria-label="Close and save the job for later">×</button></header>
+  <form id="form"><h1 id="question"></h1><div id="answer"></div><p id="error" class="error" role="alert"></p><label class="tick"><input type="checkbox" id="once"> Only for this job</label><div class="row end"><button type="button" class="btn" id="skip">Later</button><button class="btn primary" id="send">Answer</button></div></form>
+  <script src="popup.js"></script>
+</body>
+</html>
