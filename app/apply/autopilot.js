@@ -6,10 +6,12 @@ const sources = require('../discovery/sources');
 const questions = require('../qa/questions');
 const { OPEN, WAITS } = require('./engine');
 const plans = require('../plans');
+const allowance = require('./allowance');
 const { now, localDay } = require('../text');
 
 const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
-// Applications worked on today: a prepared one counts, so "10 a day" also holds in Review mode.
+// Applications worked on since midnight, for the limits of each site. The plan's own number runs over 24
+// hours: allowance.js.
 const today = (store, sourceId) => store.get(`SELECT COUNT(DISTINCT e.application_id) n FROM application_event e JOIN application a ON a.id=e.application_id WHERE e.kind IN ('ready','submitted') AND e.at>=? ${sourceId ? 'AND a.source_id=?' : ''} AND NOT EXISTS (SELECT 1 FROM application_event p WHERE p.application_id=e.application_id AND p.kind IN ('ready','submitted') AND p.at<?)`, ...(sourceId ? [dayStart(), sourceId, dayStart()] : [dayStart(), dayStart()])).n;
 const inHours = (s, d = new Date()) => s.workDays.includes(d.getDay()) && (s.hoursFrom < s.hoursTo ? d.getHours() >= s.hoursFrom && d.getHours() < s.hoursTo : d.getHours() >= s.hoursFrom || d.getHours() < s.hoursTo);
 
@@ -26,11 +28,12 @@ function siteStop(ctx, sourceId, why) { if (!sourceId || sourceId === 'manual' |
 
 // The daily number that counts: the user's own, but never more than the plan allows.
 const quotaOf = ctx => Math.min(ctx.settings().quota, plans.current(ctx.live || ctx.store).perDay);
-// The next job to work on: ones the user lined up, then the best new match over the minimum.
+// The next job to work on: ones the user lined up, then the best new match over the minimum. What the user
+// saved for later stays where it is until they say so.
 function next(ctx) {
   const { store } = ctx, s = ctx.settings();
   const line = store.all("SELECT a.id, a.source_id, a.job_id FROM application a JOIN job j ON j.id=a.job_id WHERE a.state='queued' ORDER BY a.created_at").find(a => siteOk(ctx, a.source_id).ok); if (line) return { appId: line.id };
-  const best = store.all("SELECT j.*, (SELECT source_id FROM job_listing l WHERE l.job_id=j.id ORDER BY l.url IS j.apply_url DESC LIMIT 1) src FROM job j WHERE j.status IN ('queue','new','saved') AND j.apply_url IS NOT NULL AND NOT EXISTS (SELECT 1 FROM application a WHERE a.job_id=j.id)").filter(j => hunt.good(store, j) && (j.status === 'queue' || (j.fit_score || 0) >= s.minFit) && (j.ghost_score || 0) < 60 && siteOk(ctx, j.src || 'manual').ok).sort((a, b) => (b.status === 'queue') - (a.status === 'queue') || hunt.byBest(a, b))[0];
+  const best = store.all("SELECT j.*, (SELECT source_id FROM job_listing l WHERE l.job_id=j.id ORDER BY l.url IS j.apply_url DESC LIMIT 1) src FROM job j WHERE j.status IN ('queue','new') AND j.apply_url IS NOT NULL AND NOT EXISTS (SELECT 1 FROM application a WHERE a.job_id=j.id)").filter(j => hunt.good(store, j) && (j.status === 'queue' || (j.fit_score || 0) >= s.minFit) && (j.ghost_score || 0) < 60 && siteOk(ctx, j.src || 'manual').ok).sort((a, b) => (b.status === 'queue') - (a.status === 'queue') || hunt.byBest(a, b))[0];
   return best ? { jobId: best.id } : null;
 }
 
@@ -86,12 +89,15 @@ class Autopilot {
     const quota = quotaOf(this.ctx), idle = why => { this.status = why; this.finish(); return null; };
     if (!s.autopilot && !force) return idle('Off');
     if (!force && !inHours(s)) return idle(`Outside your hours (${s.hoursFrom}:00 to ${s.hoursTo}:00)`);
-    if (today(store) >= quota || !this.applier.left()) return idle(`Done for today: ${today(store)} of ${quota}`);
+    const v = allowance.view(this.ctx); if (!v.left) { this.usedUp(v); return idle(allowance.usedUp(v)); }
+    if (v.used >= quota || !this.applier.left()) return idle(`Done for today: ${v.used} of ${quota}`);
     if (Date.now() < this.nextAt) { this.status = `Next one at ${new Date(this.nextAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; return null; }
     const n = next(this.ctx);
-    if (!n) return idle(`Nothing left worth applying to. ${today(store)} done today.`);
+    if (!n) return idle(`Nothing left worth applying to. ${v.used} done today.`);
     return { id: n.appId || this.applier.add(n.jobId) };
   }
+  // The plan's number is used and there would be more to do. Said once in each 24 hours.
+  usedUp(v) { const { store } = this.ctx; if (store.setting('toldUsedUp', '') === v.opens || !next(this.ctx)) return; store.saveSetting('toldUsedUp', v.opens); this.ctx.notify?.('allowance', v); }
   async work(id, o) {
     const app = this.applier.row(id), src = this.ctx.store.get('SELECT kind FROM source WHERE id=?', app.source_id)?.kind, own = !src || src === 'ats_api', b = this.batch; this.status = 'Working';
     if (b ? !b.ids.includes(id) : true) this.ctx.store.saveSetting('batch', { ...(b || { at: now() }), ids: [...(b?.ids || []), id] });

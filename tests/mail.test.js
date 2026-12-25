@@ -4,6 +4,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const inbox = require('../app/mail/inbox');
+const rules = require('../app/mail/rules');
 const { sortTools } = require('../app/mail/connect');
 const { judge } = require('../app/agent/guard');
 const { PracticeMail } = require('../app/practice/mailbox');
@@ -21,8 +22,9 @@ const none = { state: 'none', local_start: '', zone: '', minutes: 0, link: '', p
 const local = iso => { const d = new Date(iso), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 function reader(state) {
   return o => {
-    const mail = o.prompt.slice(o.prompt.lastIndexOf('Subject:')), is = re => re.test(o.prompt), base = { company: '', role: '', person: '', summary: 'A mail.', wants_resume: false, wants_times: false, asks: [], deadline: '', interview: none };
+    const mail = o.prompt.slice(o.prompt.lastIndexOf('Subject:')), is = re => re.test(o.prompt), base = { company: '', role: '', person: '', summary: 'A mail.', wants_resume: false, wants_times: false, asks: [], deadline: '', proposed: [], interview: none };
     if (is(/p-none/)) return base; void mail;
+    if (is(/work for a 30 minute/)) { const m = o.prompt.match(/Would \w+day, (\w+ \d+) at (\d+:\d+ [AP]M) (.+?) work for/), y = new Date().getFullYear(); let d = new Date(`${m[1]}, ${y} ${m[2]}`); if (d < new Date()) d = new Date(`${m[1]}, ${y + 1} ${m[2]}`); return { ...base, category: 'interview', company: 'Harbor Health', role: 'Lead SDET', person: 'Renee Ortiz', proposed: [local(d)], interview: { ...none, zone: m[3], minutes: 30, link: 'https://meet.harborhealth.example/lead-sdet', people: ['Renee Ortiz'] } }; }
     if (is(/Marcus has a conflict/)) return { ...base, category: 'interview', company: 'Northstar Labs', role: 'QA Automation Lead', person: 'Dana Whitlock', interview: { ...none, state: 'moved', local_start: local(state().moved), minutes: 45 } };
     if (is(/Here is the link/)) return { ...base, category: 'interview', company: 'Northstar Labs', role: 'QA Automation Lead', person: 'Dana Whitlock', interview: { ...none, state: 'confirmed', local_start: local(state().start), minutes: 45, link: 'https://meet.northstarlabs.example/qa-lead', people: ['Marcus Bell'] } };
     if (is(/What times work/)) return { ...base, category: 'interview', company: 'Northstar Labs', role: 'QA Automation Lead', person: 'Dana Whitlock', wants_times: true };
@@ -36,7 +38,7 @@ function reader(state) {
 }
 function setup(t, over = {}) {
   const store = tempStore(t); sources.seedPractice(store); samProfile(store); const mail = new PracticeMail(store), said = [], clock = {};
-  const settings = { plan: 'claude', template: 'classic', creativity: 'balanced', autoSend: [], whenSilent: 'later', meetFrom: 9, meetTo: 17, meetDays: [1, 2, 3, 4, 5], bufferMinutes: 30, prepMinutes: 60, ...over };
+  const settings = { plan: 'claude', template: 'classic', creativity: 'balanced', whenSilent: 'later', meetFrom: 9, meetTo: 17, meetDays: [1, 2, 3, 4, 5], bufferMinutes: 30, prepMinutes: 60, ...over };
   const brain = fakeBrain({ mail_read: reader(() => clock), answer_match: { match: 0, sure: false }, mail_draft: o => ({ body: ['Hi Dana,', '', 'Thank you for your message.', ...[...o.prompt.matchAll(/^- (\w+day, .+)$/gm)].map(m => m[1]), ...[...o.prompt.matchAll(/word for word: (.+)$/gm)].map(m => m[1]), '', 'Best,', 'Sam Rivera'].join('\n'), unknown: [] }) });
   const ctx = { store, brain, settings: () => settings, dir: store.dir, mail: async () => mail, calendar: async () => mail, notify: (kind, x) => said.push([kind, x]) };
   for (const [title, company, id] of [['QA Automation Lead', 'Northstar Labs', 1], ['Test Automation Architect', 'Copper Ridge Bank', 2], ['Senior QA Engineer', 'Orbit Systems', 3]]) { const j = hunt.upsert(store, A.normalize({ title, company, location: 'Remote', url: 'https://x.example/' + id, description: 'QA' }), 'practice'); store.run("INSERT INTO application (id,job_id,state,submitted_at,updated_at,created_at) VALUES (?,?,'submitted',?,?,?)", 'a' + id, j.id, new Date().toISOString(), new Date().toISOString(), new Date().toISOString()); }
@@ -44,8 +46,8 @@ function setup(t, over = {}) {
 }
 
 test('the practice inbox is sorted, linked and answered with drafts, and nothing is sent', async t => {
-  const { ctx, store, mail, said, thread } = setup(t); const r = await inbox.check(ctx); assert.equal(r.added, 7); assert.equal((await inbox.check(ctx)).added, 0);
-  assert.equal(mail.state.sent.length, 0); assert.equal(inbox.view(store).threads.length, 6); assert.equal(inbox.view(store).ignored, 1);
+  const { ctx, store, mail, said, thread } = setup(t); const r = await inbox.check(ctx); assert.equal(r.added, 8); assert.equal((await inbox.check(ctx)).added, 0);
+  assert.equal(mail.state.sent.length, 0); assert.equal(inbox.view(store).threads.length, 7); assert.equal(inbox.view(store).ignored, 1);
   assert.equal(store.get("SELECT state FROM application WHERE id='a2'").state, 'rejected'); assert.equal(thread('Copper').applicationId, 'a2');
   const scam = thread('HIRED'); assert.equal(scam.category, 'scam'); assert.equal(scam.draft, null); assert.ok(scam.info.scamReasons.length >= 3); await assert.rejects(inbox.draft(ctx, scam.id), /scams/); assert.ok(said.some(s => s[0] === 'scam'));
   const s = thread('Interview for'); assert.equal(s.draft.kind, 'scheduling'); assert.equal(s.draft.info.slots.length, 3); assert.equal(new Set(s.draft.info.slots.map(x => x.start.slice(0, 10))).size, 3); assert.match(s.draft.body, new RegExp(T.zoneName(new Date()))); for (const b of await mail.busy()) for (const x of s.draft.info.slots) assert.ok(Date.parse(x.end) + 30 * 60000 <= Date.parse(b.start) || Date.parse(x.start) >= Date.parse(b.end) + 30 * 60000);
@@ -62,9 +64,43 @@ test('approve sends, the interview is booked with prep and reminders, and a move
   await Cal.cancel(ctx, i[0].id); assert.equal(Object.keys(mail.state.events).length, 0); assert.equal(store.all('SELECT * FROM reminder WHERE done_at IS NULL').length, 0);
 });
 
-test('only switched-on kinds go out by themselves, and never with pay or an open question', async t => {
-  const { ctx, mail, thread } = setup(t, { autoSend: ['scheduling', 'answers', 'reply'] }); await inbox.check(ctx);
-  assert.deepEqual(mail.state.sent.map(s => s.to), ['dana.whitlock@northstarlabs.example']); assert.ok(thread('few questions').draft);
+const yes = (ctx, ...kinds) => { for (const k of kinds) { rules.save(ctx, k, { ok: true }); rules.save(ctx, k, { how: 'send' }); } };
+test('a reply goes out by itself only with a text the user confirmed, and exactly that text', async t => {
+  const { ctx, mail, thread, brain } = setup(t); assert.throws(() => rules.save(ctx, 'scheduling', { how: 'send' }), /confirm it first/); assert.throws(() => rules.save(ctx, 'answers', { how: 'send' }), /always wait/); assert.throws(() => rules.save(ctx, 'offer', { how: 'send' }), /always wait/);
+  rules.save(ctx, 'scheduling', { text: 'Dear {name},\n\nI can talk at one of these times:\n{times}\n\nThank you,\n{me}' }); yes(ctx, 'scheduling'); await inbox.check(ctx);
+  assert.deepEqual(mail.state.sent.map(s => s.to), ['dana.whitlock@northstarlabs.example']); const slots = mail.state.sent[0].body.match(/^- .+$/gm); assert.equal(slots.length, 3); assert.equal(mail.state.sent[0].body, `Dear Dana,\n\nI can talk at one of these times:\n${slots.join('\n')}\n\nThank you,\nSam Rivera`);
+  assert.ok(thread('few questions').draft, 'questions wait for the user'); assert.ok(thread('Contract QA').draft, 'a question in the mail holds the resume too'); assert.ok(!brain.calls.some(c => c.kind === 'mail_draft' && /Northstar/.test(c.prompt)), 'no AI wrote the confirmed text');
+  rules.save(ctx, 'scheduling', { text: 'Hello {name}, how about:\n{times}\n{me}' }); assert.deepEqual([rules.of(ctx, 'scheduling').how, rules.of(ctx, 'scheduling').ok], ['draft', false], 'a changed text has to be confirmed again');
+});
+
+test('the text of a rule keeps its blanks, and nothing private or about pay goes out by itself', t => {
+  const { ctx } = setup(t); assert.throws(() => rules.save(ctx, 'scheduling', { text: 'Hi {name}, any time is fine with me.' }), /Keep \{times\}/); assert.throws(() => rules.save(ctx, 'confirm', { text: 'Hi {name}, {time} works. {salary} please.' }), /don’t know \{salary\}/); assert.throws(() => rules.save(ctx, 'send_resume', { text: 'Hi {name}, here it is. {times}' }), /does not work/); assert.throws(() => rules.save(ctx, 'thank_you', { text: 'Thank you {name}, my SSN is 219-09-9999.' }), /never sends/);
+  rules.save(ctx, 'thank_you', { text: 'Thank you {name}. I am looking for $150,000 a year.' }); rules.save(ctx, 'thank_you', { ok: true }); assert.throws(() => rules.save(ctx, 'thank_you', { how: 'send' }), /about pay/); assert.throws(() => rules.save(ctx, 'nonsense', { how: 'off' }), /Unknown/);
+});
+
+test('a suggested time is checked in the calendar, agreed to and booked once the reply is out', async t => {
+  const { ctx, store, mail, said, thread } = setup(t); await inbox.check(ctx); const d = thread('Lead SDET').draft; assert.equal(d.kind, 'confirm'); assert.ok(d.info.accept); assert.match(d.body, /works for me/); assert.equal(Cal.all(store).length, 0, 'nothing is booked before the reply is out');
+  await inbox.send(ctx, d.id); const i = Cal.all(store); assert.equal(i.length, 1); assert.equal(i[0].starts_at, d.info.accept); assert.equal(i[0].company, 'Harbor Health'); assert.match(i[0].location_or_link, /harborhealth/); assert.equal(Object.keys(mail.state.events).length, 2); assert.ok(said.some(s => s[0] === 'interview'));
+  const again = { id: 'p-ok', thread: 'p-propose', from: 'Renee Ortiz <renee.ortiz@harborhealth.example>', subject: 'Re: A call', at: new Date().toISOString(), body: `Great, see you ${T.say(d.info.accept)}. Here is the link.` }; ctx.brain = fakeBrain({ mail_read: { category: 'interview', company: 'Harbor Health', role: 'Lead SDET', person: 'Renee Ortiz', summary: 'Confirmed.', wants_resume: false, wants_times: false, asks: [], deadline: '', proposed: [], interview: { ...none, state: 'confirmed', local_start: local(d.info.accept), minutes: 30 } } });
+  await inbox.ingest(ctx, [again]); assert.equal(Cal.all(store).length, 1); assert.equal(thread('Lead SDET').draft, null, 'no second yes to the same time'); assert.equal(thread('Lead SDET').state, 'answered');
+});
+
+test('a suggested time that is taken gets other times, and agreeing by himself needs a calendar', async t => {
+  const a = setup(t); yes(a.ctx, 'confirm'); a.ctx.calendar = async () => null; await inbox.check(a.ctx); assert.equal(a.mail.state.sent.length, 0); assert.equal(a.thread('Lead SDET').draft.info.noCalendar, true);
+  const b = setup(t); yes(b.ctx, 'confirm'); await inbox.check(b.ctx); assert.deepEqual(b.mail.state.sent.map(s => s.to), ['renee.ortiz@harborhealth.example']); assert.equal(Cal.all(b.store).length, 1);
+  const c = setup(t); c.ctx.calendar = async () => ({ busy: async () => { const at = new Date(Date.now() + 86400e3); return [{ start: at.toISOString(), end: new Date(+at + 9 * 86400e3).toISOString() }]; }, event: async () => 'x' }); await inbox.check(c.ctx); const d = c.thread('Lead SDET').draft; assert.equal(d.kind, 'scheduling'); assert.equal(d.info.accept, null); assert.equal(d.info.slots.length, 3);
+  const e = setup(t); rules.save(e.ctx, 'confirm', { how: 'off' }); rules.save(e.ctx, 'scheduling', { how: 'off' }); await inbox.check(e.ctx); assert.equal(e.thread('Lead SDET').draft, null); await inbox.draft(e.ctx, e.thread('Lead SDET').id); assert.ok(e.thread('Lead SDET').draft, 'the button still writes one');
+});
+
+test('the morning update names today’s interviews and what waits, once a day', async t => {
+  const { ctx, store } = setup(t); await inbox.check(ctx); const at = new Date(2027, 0, 12, 8, 5), start = new Date(2027, 0, 12, 14, 0); await Cal.book(ctx, { company: 'Acme', role: 'QA Lead', start: start.toISOString(), minutes: 45 }); ctx.calendar = async () => ({ busy: async () => [{ start: start.toISOString(), end: new Date(2027, 0, 12, 14, 45).toISOString() }, { start: new Date(2027, 0, 12, 10, 0).toISOString(), end: new Date(2027, 0, 12, 11, 0).toISOString() }] });
+  const { morningDue } = require('../app/scheduler'), dash = require('../app/insights/dashboard'); assert.equal(morningDue(store, { quietTo: 8 }, at), true); const m = await dash.morning(ctx, at); assert.match(m.lines[0], /1 interview today: Acme at 2:00 PM/); assert.match(m.lines[1], /1 other thing today, the first at 10:00 AM/); assert.ok(m.lines.some(l => /replies wait for your OK/.test(l)));
+  assert.equal(morningDue(store, { quietTo: 8 }, at), false); assert.equal(morningDue(store, { quietTo: 8 }, new Date(2027, 0, 13, 7, 59)), false); assert.equal(morningDue(store, { quietTo: 8 }, new Date(2027, 0, 13, 9)), true);
+});
+
+test('the day after an interview a thank-you note is written, once', async t => {
+  const { ctx, store, thread } = setup(t); await inbox.check(ctx); const start = new Date(Date.now() - 24 * 3600e3), dash = require('../app/insights/dashboard'); store.run("UPDATE draft SET state='discarded'"); store.run("INSERT INTO interview (id,application_id,starts_at,ends_at,tz,interviewers,company,role,status) VALUES ('i1','a1',?,?,?,'[]','Northstar Labs','QA Automation Lead','booked')", start.toISOString(), new Date(+start + 45 * 60000).toISOString(), T.here());
+  assert.equal(await dash.draftThanks(ctx), 1); assert.match(thread('Interview for').draft.body, /good conversation about the QA Automation Lead role at Northstar Labs/); assert.equal(await dash.draftThanks(ctx), 0);
 });
 
 test('secrets never leave, and an answered question rewrites the reply', async t => {
@@ -80,7 +116,7 @@ test('a time that is not in the email books nothing', () => {
 
 test('a pasted email works without a mailbox', async t => {
   const { ctx, store, mail } = setup(t), id = await inbox.paste(ctx, 'From: Theo Marsh <theo.marsh@orbitsystems.example>\nSubject: Orbit Systems: a few questions\n\nHi Sam, here are a few questions. When could you start?'), t1 = inbox.view(store).threads.find(x => x.id === id); assert.equal(t1.mailbox, 'pasted');
-  const r = await inbox.send(ctx, t1.draft.id); assert.equal(r.copy, true); assert.equal(mail.state.sent.length, 0); inbox.markSent(store, t1.draft.id); assert.equal(inbox.view(store).threads.find(x => x.id === id).state, 'answered');
+  const r = await inbox.send(ctx, t1.draft.id); assert.equal(r.copy, true); assert.equal(mail.state.sent.length, 0); await inbox.markSent(ctx, t1.draft.id); assert.equal(inbox.view(store).threads.find(x => x.id === id).state, 'answered');
 });
 
 test('time zones and free times', () => {

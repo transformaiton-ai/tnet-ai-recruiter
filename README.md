@@ -1,9 +1,9 @@
 <p align="center"><img src="app/build/icon.png" width="110" alt="TNet AI Recruiter"></p>
 <h1 align="center">TNet AI Recruiter</h1>
 <p align="center"><b>Your own AI recruiter, working for you, on the AI plan you already have.</b><br>
-10 applications a day are free. Open source, by <a href="https://www.transformaiton.net/tools/tnet-ai-recruiter">Transform<b>ai</b>ton</a>. No API key. No account with us.</p>
+Alo applies to 5 jobs a day for free. By <a href="https://www.transformaiton.net/tools/tnet-ai-recruiter">Transform<b>ai</b>ton</a>. No API key. No account with us.</p>
 
-> **Test version 0.10.3.** Everything below works in Practice. Real sites and real mail still need testing.
+> **Test version 0.11.0.** Everything below works in Practice. Real sites and real mail still need testing.
 
 ![Your list for today: the best jobs, each with a score](docs/img/list.png)
 
@@ -11,21 +11,24 @@
 
 1. **Learns who you are.** Add your resume and confirm what Alo read, part by part. Then a guided interview: most questions have answers to choose from.
 2. **Shows you where you can go.** Career routes with pay from public statistics.
-3. **Writes your resume** in three simple designs that screening software can read, and a version for each job. Every sentence must be backed by a fact you confirmed. You see a score and what to fix, and he suggests a better LinkedIn page too.
-4. **Finds jobs every day** on 52 company boards, remote job lists and the job sites you switch on. It scores them, merges doubles and sets scams aside.
-5. **Applies for you, in your own Chrome,** where you are already signed in. You get a list of the best jobs of the day, take out what you don't like and approve the rest. With Do not disturb, Alo works through the whole list and asks all open questions at the end. He remembers every answer.
-6. **Sorts your job mail,** drafts replies, proposes interview times and puts interviews in your calendar.
-7. **Gets you ready:** a prep pack for every interview, practice interviews with feedback, and live notes during the call.
+3. **Writes your resume** in three simple designs that screening software can read, and a version for each job. Every sentence must be backed by a fact you confirmed. You see your score before and after, and he suggests a better LinkedIn page too.
+4. **Finds jobs every day** on 52 company boards, remote job lists and the job sites you switch on. You set what to look for: titles, place, pay, words to leave out. It scores them, merges doubles, sets scams aside and keeps your favorites.
+5. **Applies for you, in your own Chrome,** where you are already signed in. You tick the jobs you want and approve them, or turn on auto mode and Alo sends the best ones by himself. With Do not disturb, Alo works through the whole list and asks all open questions at the end. He remembers every answer.
+6. **Answers your job mail.** You confirm a text for each kind of email. Alo drafts the reply, or sends it by himself once you trust him. He agrees to interview times when your calendar is free, and tells you every morning what is on.
+7. **Gets you ready:** a prep pack for every interview, practice interviews that show you a better answer, and a reminder an hour before. With a paid plan, a teleprompter helps you in the real call.
 8. **Keeps count:** a dashboard, follow-ups, a weekly report, and help with comparing offers.
 
 ![The questions only you can answer, before a form is sent](docs/img/review.png)
 
 ## Plans
 
-| | Free | PRO | HIRED |
-|---|---|---|---|
-| Applications a day | 10 | 20 | 40 |
-| Price | nothing | $4.99 a month | $9.99 a month |
+| | Free | PRO | HIRED | UNLIMITED |
+|---|---|---|---|---|
+| Alo applies, in 24 hours | 5 | 10 | 20 | no limit |
+| Live teleprompter | no | yes | yes | yes |
+| Price | nothing | $9.99 a month | $19.99 a month | $49 a month |
+
+Everything else is free, always. You buy a plan in the shop on transformaiton.net and get a code to paste into the app.
 
 You pay for this app, never for the AI: that runs on the plan you already have. Applying in your own Chrome needs a Claude plan and the Claude extension. With another plan, Alo uses his own window.
 
@@ -46,4 +49,4 @@ Everything is saved in `~/.transformaiton/data/tnet-ai-recruiter` on your comput
 
 ## License
 
-MIT. Credits are in [THIRD-PARTY.md](THIRD-PARTY.md).
+Copyright (c) 2026 Transformaiton. All rights reserved. You may install and use the app; see [LICENSE](LICENSE). Credits for the parts made by others are in [THIRD-PARTY.md](THIRD-PARTY.md).

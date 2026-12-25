@@ -7,5 +7,5 @@
 - **whisper.cpp** by Georgi Gerganov and contributors, in the build published by OpenWhispr, and OpenAI's **Whisper** speech models: downloaded only when the user presses Download for speech, and checked against a fixed fingerprint. Both MIT.
 - Pay figures come from the **U.S. Bureau of Labor Statistics** public data service.
 - `app/discovery/places.json.gz`, the table of places behind the distances, is made from the **U.S. Census Bureau** Gazetteer files. Public domain.
-- Job search, posting lookup and Word reading come from **TNet Jobs Finder**. Setup, the AI bridge and the updater come from **TNet Baby Proof**. Both are MIT, by Transformaiton.
+- Job search, posting lookup and Word reading come from **TNet Jobs Finder**. Setup, the AI bridge and the updater come from **TNet Baby Proof**. Both are by Transformaiton.
 - Transformaiton's wordmark and the Alo artwork are brand assets of Transformaiton.

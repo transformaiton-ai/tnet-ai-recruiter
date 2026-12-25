@@ -15,4 +15,6 @@ function tempStore(t) {
   t.after(() => { store.close(); remove(store.dir); });
   return store;
 }
-module.exports = { tempDir, tempStore };
+// For one test: the app acts as if this plan was bought.
+function bought(t, id) { const plans = require('../app/plans'), was = plans.current; plans.current = () => ({ ...plans.TIERS[id], until: '2099-01-01' }); t.after(() => { plans.current = was; }); }
+module.exports = { tempDir, tempStore, bought };

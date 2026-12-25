@@ -9,8 +9,7 @@ const some = list => v => Array.isArray(v) && v.length <= list.length && v.every
 const modelName = v => typeof v === 'string' && /^[\w.:-]{1,60}$/.test(v);
 
 const PLAN_TIERS = ['', 'Pro', 'Max', 'Ultra', 'Team', 'ChatGPT Plus', 'ChatGPT Pro', 'Other'];
-// The only kinds of mail that may ever go out without the user pressing Approve (SPEC D8).
-const AUTO_SEND = ['scheduling', 'send_resume', 'thank_you', 'follow_up'];
+
 const DAYS = [0, 1, 2, 3, 4, 5, 6];
 
 const DEFS = {
@@ -34,7 +33,7 @@ const DEFS = {
   // applying
   autopilot: [false, bool],
   applyMode: ['review', oneOf(['review', 'after5', 'auto'])],
-  quota: [10, int(1, 40)], // never more than the plan allows: plans.js
+  quota: [5, int(1, 200)], // never more than the plan allows: plans.js
   applyIn: ['chrome', oneOf(['chrome', 'window'])], // the user's own Chrome, or a window of this app
   chromeDevice: ['', text(80)],
   dnd: [false, bool], // Do not disturb: questions wait until the whole list is done
@@ -59,7 +58,7 @@ const DEFS = {
   mailAddress: ['', text(200)],
   calServer: ['', text(120)],
   inboxEvery: [0, oneOf([0, 30, 60, 180])],
-  autoSend: [[], some(AUTO_SEND)],
+  morning: [true, bool], // what today looks like, once every morning
   meetFrom: [9, int(0, 23)],
   meetTo: [17, int(1, 24)],
   meetDays: [[1, 2, 3, 4, 5], some(DAYS)],
@@ -86,4 +85,4 @@ function setInternal(store, key, value) {
   store.saveSetting(key, value);
 }
 
-module.exports = { all, set, internal, setInternal, PLAN_TIERS, AUTO_SEND };
+module.exports = { all, set, internal, setInternal, PLAN_TIERS };

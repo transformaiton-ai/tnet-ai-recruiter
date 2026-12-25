@@ -10,11 +10,14 @@ const G = require('../resume/guard');
 const { findQuestion, prepared } = require('./questions');
 const { Warm } = require('./warm');
 const { measure } = require('../interviews/prep');
+const plans = require('../plans');
 
 class Coach {
   constructor(ctx) { this.ctx = ctx; this.live = null; }
+  // The live coach comes with a paid plan (Royal, 2026-12-25). Notes and everything before the interview are free.
+  check({ mode = 'notes' } = {}) { if (mode === 'coach' && !plans.current(this.ctx.live || this.ctx.store).coach) throw plans.needsPlan('The live coach comes with a paid plan. Notes, prep packs and practice interviews are free.', 'coach'); }
   start({ interviewId = null, mode = 'notes', told = false, allowed = false } = {}) {
-    if (this.live) throw new Error('A session is already running.');
+    if (this.live) throw new Error('A session is already running.'); this.check({ mode });
     if (!['notes', 'coach'].includes(mode)) throw new Error('Unknown mode.');
     if (mode === 'coach' && !(told === true && allowed === true)) throw new Error('The coach needs both confirmations: the interviewer agreed to the recording, and the employer allows AI tools. Without them, use Notes mode.');
     const { store } = this.ctx; let i = interviewId ? store.get('SELECT * FROM interview WHERE id=?', interviewId) : null;

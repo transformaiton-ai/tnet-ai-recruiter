@@ -71,7 +71,7 @@ test('what happens by itself: reminders once, old ones dropped, pause stops ever
   d.applier.add((await (async () => { await api.work['hunt:run'][1](d); return store.get("SELECT id FROM job WHERE company='Pelican Mutual'"); })()).id);
   const opts = { live: d, last, save: (k, v = new Date().toISOString()) => { last[k] = v; }, job: async (kind, f) => { ran.push(kind); void f; } };
   settings.set(d.live, 'paused', true); await sched.tick(d, opts); assert.deepEqual(ran, []);
-  settings.set(d.live, 'paused', false); d.autopilot.ask(store.get('SELECT id FROM application').id); await sched.tick(d, opts); assert.deepEqual(ran, ['apply']);
+  settings.set(d.live, 'morning', false); settings.set(d.live, 'paused', false); d.autopilot.ask(store.get('SELECT id FROM application').id); await sched.tick(d, opts); assert.deepEqual(ran, ['apply']);
 });
 
 test('when things are due', () => {

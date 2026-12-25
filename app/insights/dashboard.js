@@ -39,8 +39,23 @@ function followUps(store, at = Date.now()) {
   }).filter(Boolean).sort((a, b) => b.days - a.days);
 }
 // Drafts for the ones with a contact. They wait for Approve like every other mail.
+// The day after an interview: a thank-you note to the person who wrote about it. Once for each interview.
+async function draftThanks(ctx, at = Date.now()) {
+  let n = 0; const { store } = ctx;
+  for (const i of store.all("SELECT * FROM interview WHERE status IN ('booked','moved','done') AND ends_at<? AND ends_at>?", new Date(at - 3 * 3600e3).toISOString(), new Date(at - 3 * 86400e3).toISOString())) if (!store.get("SELECT 1 x FROM draft d JOIN thread t ON t.id=d.thread_id WHERE d.category='thank_you' AND t.company=? AND d.created_at>?", i.company, i.ends_at)) if (await thankYous(ctx, i.id, false).catch(e => { console.error('thanks', e.message); return null; })) n++;
+  return n;
+}
 async function draftFollowUps(ctx, at) { let n = 0; for (const f of followUps(ctx.store, at)) if (f.contact && await inbox.note(ctx, { applicationId: f.id, kind: 'follow_up', contact: f.contact, company: f.company, role: f.title })) n++; if (n) ctx.changed?.(); return n; }
-async function thankYous(ctx, interviewId) { const i = ctx.store.get('SELECT * FROM interview WHERE id=?', interviewId), t = ctx.store.all("SELECT from_name name, from_addr email FROM thread WHERE company=? AND from_addr NOT LIKE '%reply%' ORDER BY last_message_at DESC", i.company)[0]; if (!t) throw new Error('I don’t know an email address at this company yet.'); return inbox.note(ctx, { applicationId: i.application_id, kind: 'thank_you', contact: t, company: i.company, role: i.role }); }
+async function thankYous(ctx, interviewId, asked = true) { const i = ctx.store.get('SELECT * FROM interview WHERE id=?', interviewId), t = ctx.store.all("SELECT from_name name, from_addr email FROM thread WHERE company=? AND from_addr NOT LIKE '%reply%' ORDER BY last_message_at DESC", i.company)[0]; if (!t) throw new Error('I don’t know an email address at this company yet.'); return inbox.note(ctx, { applicationId: i.application_id, kind: 'thank_you', contact: t, company: i.company, role: i.role, asked }); }
+// What today looks like, said once every morning. Written by code from the database and the calendar.
+async function morning(ctx, at = new Date()) {
+  const { store } = ctx, a = new Date(at), b = new Date(at); a.setHours(0, 0, 0, 0); b.setHours(24, 0, 0, 0); const s = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`, clock = iso => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), count = (sql, ...x) => store.get(sql, ...x).n;
+  const met = store.all("SELECT id, company, role, starts_at, ends_at FROM interview WHERE status IN ('booked','moved') AND starts_at>=? ORDER BY starts_at LIMIT 10", at.toISOString()), today = met.filter(i => i.starts_at < b.toISOString()), next = met.find(i => i.starts_at >= b.toISOString());
+  let busy = []; const cal = await ctx.calendar?.(); if (cal) try { busy = (await cal.busy(a.toISOString(), b.toISOString())).filter(x => x.start >= at.toISOString() && x.start < b.toISOString() && !today.some(i => i.starts_at < x.end && i.ends_at > x.start)); } catch (e) { if (e.kind === 'limit') throw e; console.error('morning', e.message); }
+  const found = count("SELECT COUNT(*) n FROM job WHERE first_seen>=? AND status IN ('new','queue','saved')", new Date(+at - 86400e3).toISOString()), drafts = count("SELECT COUNT(*) n FROM draft WHERE state='pending'"), ready = count("SELECT COUNT(*) n FROM application WHERE state IN ('ready','needs_you')"), asks = count('SELECT COUNT(*) n FROM pending_question WHERE answered_at IS NULL');
+  const lines = [today.length ? `You have ${s(today.length, 'interview')} today: ${today.map(i => `${i.company} at ${clock(i.starts_at)}`).join(', ')}.` : `You have no interview today.${next ? ` The next one is ${next.company} on ${new Date(next.starts_at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} at ${clock(next.starts_at)}.` : ''}`, busy.length ? `Your calendar has ${s(busy.length, 'other thing')} today, the first at ${clock(busy.map(x => x.start).sort()[0])}.` : '', found ? `Alo found ${s(found, 'new job')} since yesterday.` : '', drafts ? `${s(drafts, 'reply waits', 'replies wait')} for your OK.` : '', ready ? `${s(ready, 'application needs', 'applications need')} you.` : '', asks ? `Alo has ${s(asks, 'question')} for you.` : ''].filter(Boolean);
+  const out = { day: localDay(at), at: at.toISOString(), lines, today: today.map(i => i.id) }; store.saveSetting('morning', out); return out;
+}
 // No reply for 45 days counts as no reply.
 function age(store, at = Date.now()) { return store.run("UPDATE application SET state='ghosted', updated_at=? WHERE state='submitted' AND submitted_at<?", now(), new Date(at - 45 * 86400e3).toISOString()).changes; }
 
@@ -56,4 +71,4 @@ function weekly(store, at = new Date()) {
   const lines = [`Alo found ${s(found, 'job')} and you applied to ${t.applied}.`, `${s(events('responded') + events('interview') + events('rejected') + events('offer'), 'application')} got an answer: ${s(events('interview'), 'interview')}, ${s(events('offer'), 'offer')}, ${s(events('rejected'), 'no')}.`, next.length ? `Coming up: ${next.map(n => `${n.company} on ${new Date(n.starts_at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`).join(', ')}.` : 'No interviews are booked yet.', ...(due ? [`${s(due, 'application')} could use a follow-up.`] : []), ...(open ? [`${s(open, 'question')} waiting for your answer.`] : [])];
   const body = { from: week, lines, applied: t.applied, found }; store.run('INSERT INTO report VALUES (?,?,?,?) ON CONFLICT(week) DO UPDATE SET body=excluded.body, created_at=excluded.created_at', uid('report'), week, JSON.stringify(body), now()); return body;
 }
-module.exports = { view, reached, tally, followUps, draftFollowUps, thankYous, age, weekly, cost, tip, group, clean };
+module.exports = { draftThanks, morning, view, reached, tally, followUps, draftFollowUps, thankYous, age, weekly, cost, tip, group, clean };

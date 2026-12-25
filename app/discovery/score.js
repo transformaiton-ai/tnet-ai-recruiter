@@ -7,7 +7,7 @@ const salary = require('./salary');
 const D = require('./distance');
 const { BREAKERS, wishes } = require('../profile/interview');
 const { obj, str, list } = require('../profile/extract');
-const { data, words, clean, now, parse } = require('../text');
+const { data, words, clean, now, parse, norm } = require('../text');
 
 const COUNTRIES = { 'united kingdom': 'united kingdom|\\buk\\b|england|london|manchester|scotland', canada: 'canada|toronto|vancouver|montreal|ontario|quebec', germany: 'germany|berlin|munich|hamburg', india: 'india|bengaluru|bangalore|hyderabad|pune|mumbai|chennai|gurgaon|delhi|noida', ireland: 'ireland|dublin', france: 'france|paris', spain: 'spain|madrid|barcelona', netherlands: 'netherlands|amsterdam|utrecht', poland: 'poland|warsaw|krakow|wroclaw', australia: 'australia|sydney|melbourne', singapore: 'singapore', japan: 'japan|tokyo', brazil: 'brazil|brasil|são paulo|sao paulo', mexico: 'mexico', israel: 'israel|tel aviv', italy: 'italy|milan|rome', portugal: 'portugal|lisbon', sweden: 'sweden|stockholm', switzerland: 'switzerland|zurich|zürich', china: 'china|shanghai|beijing|shenzhen', korea: 'korea|seoul', philippines: 'philippines|manila', argentina: 'argentina|buenos aires', colombia: 'colombia|bogot', romania: 'romania|bucharest', greece: 'greece|athens', hungary: 'hungary|budapest', czechia: 'czech|prague', denmark: 'denmark|copenhagen', austria: 'austria|vienna', belgium: 'belgium|brussels', malaysia: 'malaysia|kuala lumpur', turkey: 'turkey|türkiye|istanbul', 'united arab emirates': 'dubai|emirates|abu dhabi', 'south africa': 'south africa|cape town', serbia: 'serbia|belgrade', ukraine: 'ukraine|kyiv', vietnam: 'vietnam|hanoi', taiwan: 'taiwan|taipei', 'hong kong': 'hong kong' };
 const US = /\b(united states|u\.?s\.?a?\.?|usa|us only|us-based|(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)|new york|san francisco|seattle|austin|boston|chicago|los angeles|denver|atlanta)\b/;
@@ -36,7 +36,9 @@ function knockouts(job, ex, p) {
   if (clean(ex.license) && !p.facts.some(f => words(ex.license).every(w => words(f.label).includes(w)))) out.push(`It needs a licence: ${clean(ex.license, 60)}.`);
   if (ex.sponsorship === 'not_offered' && pr.sponsorship === 'Yes') out.push('It does not offer visa sponsorship.');
   // What the user ruled out. "No on-call" in a posting is good news, not a hit.
-  const text = `${job.title}\n${job.company}\n${job.description_md || ''}`; for (const b of String(pr.deal_breakers || '').split('; ')) { const m = BREAKERS[b]?.exec(text); if (m && !/\b(no|never|without|not|zero)\b[^.\n]{0,20}$/i.test(text.slice(Math.max(0, m.index - 30), m.index))) out.push(`It mentions “${clean(m[0], 40)}”, and you ruled that out.`); }
+  const text = `${job.title}\n${job.company}\n${job.description_md || ''}`, flat = ` ${norm(text)} `;
+  for (const w of String(pr.leave_out || '').split('\n').filter(Boolean)) if (flat.includes(` ${norm(w)} `)) out.push(`It mentions “${clean(w, 40)}”, and you leave those out.`);
+  for (const b of String(pr.deal_breakers || '').split('; ')) { const m = BREAKERS[b]?.exec(text); if (m && !/\b(no|never|without|not|zero)\b[^.\n]{0,20}$/i.test(text.slice(Math.max(0, m.index - 30), m.index))) out.push(`It mentions “${clean(m[0], 40)}”, and you ruled that out.`); }
   return out;
 }
 

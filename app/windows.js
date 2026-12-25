@@ -8,12 +8,13 @@ const prefs = () => ({ preload: path.join(__dirname, 'preload.js'), contextIsola
 
 function popup(icon) {
   const { workArea: a } = screen.getPrimaryDisplay(), w = 420, h = 340;
-  const win = guard(new BrowserWindow({ width: w, height: h, x: a.x + a.width - w - 18, y: a.y + a.height - h - 18, icon, title: 'Alo has a question', show: false, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#ffffff', webPreferences: prefs() }));
+  const win = guard(new BrowserWindow({ width: w, height: h, x: a.x + a.width - w - 18, y: a.y + a.height - h - 18, icon, title: 'Alo has a question', show: false, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#ffffff', roundedCorners: true, webPreferences: prefs() }));
   win.loadFile(web('popup.html')); return win;
 }
 function coach(icon) {
-  const { workArea: a } = screen.getPrimaryDisplay(), w = 560, h = 460;
-  const win = guard(new BrowserWindow({ width: w, height: h, x: a.x + a.width - w - 24, y: a.y + 24, minWidth: 380, minHeight: 260, icon, title: 'Interview coach', show: false, alwaysOnTop: true, backgroundColor: '#0e1a2c', webPreferences: { ...prefs(), partition: 'coach' } }));
+  // Wide and at the top in the middle, right under the camera: the eyes stay close to the interviewer.
+  const { workArea: a } = screen.getPrimaryDisplay(), w = Math.min(860, a.width - 40), h = 320;
+  const win = guard(new BrowserWindow({ width: w, height: h, x: Math.round(a.x + (a.width - w) / 2), y: a.y + 8, minWidth: 420, minHeight: 220, icon, title: 'Teleprompter', show: false, alwaysOnTop: true, backgroundColor: '#101820', webPreferences: { ...prefs(), partition: 'coach' } }));
   win.setMenuBarVisibility(false); win.loadFile(web('coach.html')); return win;
 }
 // The microphone is allowed for the app's own pages only. The computer's sound (the interviewer) is only

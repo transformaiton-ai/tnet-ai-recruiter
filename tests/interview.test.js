@@ -14,10 +14,10 @@ const P = require('../app/profile/profile');
 const hunt = require('../app/discovery/hunt');
 const A = require('../app/discovery/ats-public');
 const sources = require('../app/discovery/sources');
-const { tempStore, tempDir } = require('./helpers');
+const { tempStore, tempDir, bought } = require('./helpers');
 const { fakeBrain, samProfile } = require('./fake');
 
-const SET = { plan: 'claude', coachModel: 'x', prepMinutes: 60, autoSend: [], template: 'classic' };
+const SET = { plan: 'claude', coachModel: 'x', prepMinutes: 60, template: 'classic' };
 async function setup(t, answers = {}) {
   const store = tempStore(t); sources.seedPractice(store); const p = samProfile(store), fact = p.facts.find(f => /850 tests/.test(f.label)), idOf = P.shortBrief(p).text.match(new RegExp(`\\[(F\\d+)\\][^\\n]*850`))?.[1] || 'F1';
   const pack = { company: { about: 'They test health software.', points: [] }, requirements: [{ need: 'Playwright', proof: 'Built 850 tests that run on every pull request.', refs: [idOf] }, { need: 'Rust', proof: 'Led 40 Rust engineers.', refs: [idOf] }], questions: [{ question: 'Tell me about yourself.', kind: 'intro', outline: ['QA automation lead', 'Built 850 tests'], refs: [idOf] }, { question: 'Tell me about a time you reduced flaky tests.', kind: 'behavioral', outline: ['Built 850 tests', 'Saved $9,000,000 a year'], refs: [idOf] }, { question: 'How would you design a test strategy?', kind: 'technical', outline: ['Risk first'], refs: [] }], ask_them: ['What does good look like after 90 days?'], red_flags: [] };
@@ -38,11 +38,13 @@ test('practice asks, scores and sums up, with a stronger answer from real facts 
 });
 
 test('without both confirmations the coach only takes notes, and never hears the interviewer', async t => {
-  const { ctx, store, interview, shown } = await setup(t), c = new Coach(ctx); assert.throws(() => c.start({ interviewId: interview, mode: 'coach', told: true }), /both confirmations/); assert.throws(() => c.start({ interviewId: interview, mode: 'coach', told: 'yes', allowed: true }), /both/);
+  const { ctx, store, interview, shown } = await setup(t), c = new Coach(ctx); assert.throws(() => c.start({ interviewId: interview, mode: 'coach', told: true, allowed: true }), e => e.kind === 'coach' && /paid plan/.test(e.message)); bought(t, 'pro');
+  assert.throws(() => c.start({ interviewId: interview, mode: 'coach', told: true }), /both confirmations/); assert.throws(() => c.start({ interviewId: interview, mode: 'coach', told: 'yes', allowed: true }), /both/);
   c.start({ interviewId: interview, mode: 'notes' }); assert.equal(c.heard('them', 'Tell me about yourself.'), null); assert.throws(() => c.help(), /Notes mode/); c.heard('you', 'I trained twelve testers at Brightpay.'); assert.ok(!shown.some(s => s[0] === 'cue')); const { id } = c.stop(), tr = transcript(store, id); assert.deepEqual(tr.lines.map(l => l.who), ['you']); assert.equal(store.get('SELECT consent_confirmed_at c FROM interview WHERE id=?', id).c, null);
 });
 
 test('with consent a question brings the prepared cue at once, then a checked one', async t => {
+  bought(t, 'pro');
   const { ctx, store, interview, shown } = await setup(t); await prep.pack(ctx, { interviewId: interview }); const c = new Coach(ctx); c.start({ interviewId: interview, mode: 'coach', told: true, allowed: true }); assert.ok(store.get('SELECT consent_confirmed_at c FROM interview WHERE id=?', interview).c);
   const p = c.heard('them', 'Great. So, tell me about yourself.'), first = shown.find(s => s[0] === 'cue')[1].cue; assert.ok(first.lines.length); const cue = await p; assert.equal(cue.from, 'Alo'); assert.deepEqual(cue.lines, ['Story: 850 tests', 'Close: release check in hours']); assert.equal(c.heard('them', 'Okay, thanks.'), null); await c.help();
   c.heard('you', 'I trained twelve testers at Brightpay.'); c.stop(); const a = await analyse(ctx, interview); assert.equal(a.facts, 1); const f = P.read(store).facts.find(x => /Trained 12/.test(x.label)); assert.equal(f.verified, 0); assert.ok(a.talk > 0 && a.talk < 100);

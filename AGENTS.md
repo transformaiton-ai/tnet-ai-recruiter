@@ -8,9 +8,9 @@ If the user asks you to work on the code instead, read [For maintainers](#for-ma
 
 ## What you are installing
 
-TNet AI Recruiter is an open-source (MIT) desktop app from [Transformaiton.net](https://www.transformaiton.net/tools/tnet-ai-recruiter): an AI recruiter that works for the job seeker. It is the second version of TNet Jobs Finder. Up to 10 applications a day are free.
+TNet AI Recruiter is a desktop app from [Transformaiton.net](https://www.transformaiton.net/tools/tnet-ai-recruiter): an AI recruiter that works for the job seeker. It is the second version of TNet Jobs Finder. It applies to up to 5 jobs a day for free; paid plans allow more.
 
-**Version 0.10.3 is a test version.** It learns who the user is, writes and scores resumes, improves their LinkedIn page, finds jobs every day, applies in the user's own Chrome to the ones they approve, sorts job mail, books interviews and prepares for them. Everything can be tried in **Practice** without sending anything real. Applying on real sites and real mail still need testing, so tell the user to start with a few jobs and "Fill them in, I press Submit".
+**Version 0.11.0 is a test version.** It learns who the user is, writes and scores resumes, improves their LinkedIn page, finds jobs every day, applies in the user's own Chrome to the ones they approve, sorts job mail, books interviews and prepares for them. Everything can be tried in **Practice** without sending anything real. Applying on real sites and real mail still need testing, so tell the user to start with a few jobs and "Fill them in, I press Submit".
 
 The AI runs on the plan of the assistant that installs the app: installed from Claude Code it uses the user's Claude plan, installed from Codex it uses their ChatGPT plan. No API key is needed. The user's data stays on their computer.
 
@@ -42,7 +42,7 @@ The AI runs on the plan of the assistant that installs the app: installed from C
 
 4. **Make sure the AI tool is signed in.** The app runs the same command-line tool you run on (`claude`, `codex` or `gemini`), signed in with the user's plan. You are running, so it is installed. If the user normally signs in some other way, run `claude` (or `codex login`) once so the plan is signed in for the app too.
 
-5. **Check the output.** It ends with "TNet AI Recruiter 0.10.3 is installed." and "TNet AI Recruiter is running." If it says the app did not start, ask the user to double-click **TNet AI Recruiter** on their Desktop.
+5. **Check the output.** It ends with "TNet AI Recruiter 0.11.0 is installed." and "TNet AI Recruiter is running." If it says the app did not start, ask the user to double-click **TNet AI Recruiter** on their Desktop.
 
 6. **Tell the user** what the installer printed under "Tell the user:". Keep it short and in your own words. Mention that closing the window keeps the app next to the clock, and that Quit in that icon's menu ends it.
 

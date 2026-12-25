@@ -27,8 +27,15 @@ function waitsFor(d, what) { const left = d.review.sections.filter(s => s.left);
 
 function photoBox(d) { return `<div class="photo">${d.photo ? `<img src="${d.photo}" alt="Your photo">` : '<div class="nophoto" aria-hidden="true">Photo</div>'}<div><b>Your photo</b><p class="muted">For your LinkedIn page, and for a PDF resume with photo when you want one. Alo never puts it in the resume he sends: screening software can’t read around it, and many US employers don’t want one.</p><div class="row">${btn(d.photo ? 'Change photo' : 'Add a photo', { act: 'photoAdd' })}${d.photo ? btn('Show the file', { act: 'photoShow' }) + btn('Remove', { run: 'photo:remove', ask: 'Remove your photo from AI Recruiter?' }) : ''}</div></div></div>`; }
 function scoreCard(s, title, more = '') {
-  return card(title, `<div class="score"><div class="dial ${s.score >= 85 ? 'high' : s.score >= 60 ? 'mid' : 'low'}"><b>${s.score}</b><span>of 100</span></div><div class="grow"><p><b>${esc(s.label)}.</b> ${s.fixes.length ? 'What to fix first:' : 'Nothing important to fix.'}</p>${s.fixes.length ? `<ul class="checks">${s.fixes.map(f => `<li class="info"><b>${esc(f.label)}.</b> ${esc(f.fix)}</li>`).join('')}</ul>` : ''}</div></div>
+  return card(title, `<div class="score">${ring(s.score)}<div class="grow"><p><b>${esc(s.label)}.</b> ${s.fixes.length ? 'What to fix first:' : 'Nothing important to fix.'}</p>${s.fixes.length ? `<ul class="checks">${s.fixes.map(f => `<li class="info"><b>${esc(f.label)}.</b> ${esc(f.fix)}</li>`).join('')}</ul>` : ''}</div></div>
     <details data-id="score-${esc(title)}"><summary>How the points are counted</summary><table><tbody>${s.parts.map(p => `<tr><th>${esc(p.label)}</th><td>${p.got} of ${p.of}</td></tr>`).join('')}</tbody></table></details>${more}`, { id: 'score' });
+}
+
+// Before and after: the resume the user came with against the one Alo wrote.
+function betterCard(b, more = '') {
+  if (!b?.before || !b.after) return b?.before ? scoreCard(b.before, 'Score of the resume you uploaded', more) : ''; const up = b.after.score - b.before.score;
+  return card('Your resume, before and after', `<div class="versus"><div>${ring(b.before.score)}<b>The one you uploaded</b></div>${ARROW}<div>${ring(b.after.score)}<b>The one Alo wrote</b></div><p>${up > 0 ? `<b>${up} points better.</b> ` : up === 0 ? '<b>Both score the same.</b> ' : '<b>Yours scores higher.</b> '}${b.after.fixes.length ? `Next to improve: ${esc(b.after.fixes[0].label.toLowerCase())}. ${esc(b.after.fixes[0].fix)}` : 'Nothing important left to fix.'}</p></div>
+    <details data-id="better"><summary>Part by part</summary><table class="parts-table"><thead><tr><th>Part</th><th>Before</th><th>After</th><th>Most</th></tr></thead><tbody>${b.parts.map(p => `<tr><th>${esc(p.label)}</th><td>${p.before}</td><td class="${p.after > p.before ? 'up' : ''}">${p.after}</td><td>${p.of}</td></tr>`).join('')}</tbody></table></details>${more}`, { id: 'score' });
 }
 
 // ---------- the interview ----------
@@ -81,7 +88,7 @@ function profileView(d) {
   card('Your skills', (skills.length ? `<div class="two">${skills.map(line).join('')}</div>` : '<p class="muted">No skills yet.</p>') + confirmRow(d, 'skills', 'Yes, my skills are right'), { id: 'skills', right: right('skills', 'Add a skill', 'editFact', ['', 'skill']) }) +
   card('Education and certificates', (school.map(line).join('') || '<p class="muted">Nothing here yet.</p>') + confirmRow(d, 'education', 'Yes, this is right'), { id: 'education', right: right('education', 'Add one', 'editFact', ['', 'degree']) }) +
   (more.length ? card('Languages and more', more.map(line).join('') + confirmRow(d, 'more', 'Yes, this is right'), { id: 'more', right: right('more', 'Add a language', 'editFact', ['', 'language']) }) : '') +
-  (d.score ? scoreCard(d.score, 'Score of the resume you uploaded', `<div class="row">${d.masterScore ? `<span>The one Alo wrote scores <b>${d.masterScore.score}</b>.</span>` : `<span class="muted">Alo can write a stronger one from what you confirmed.</span>`}${btn('Open Resume Studio', { go: 'resume' })}</div>`) : '') +
+  betterCard(d.better, `<div class="row">${d.masterScore ? '' : `<span class="muted">Alo can write a stronger one from what you confirmed.</span>`}${btn('Open Resume Studio', { go: 'resume' })}</div>`) +
   interviewCard(d) + wantsCard(d) + routesCard(d) +
   card('Your stories', d.stories.length ? d.stories.map(s => `<div class="item ${s.verified ? '' : 'wait'}"><div><b>${esc(s.title)}</b><span>${esc([s.situation, s.action, s.result].filter(Boolean).join(' '))}</span></div><span class="tools">${s.verified ? '' : btn('Confirm', { run: 'profile:confirm', a: ['story', s.id], small: true, primary: true })}</span>${edit('story', s)}</div>`).join('') : '<p class="muted">The interview turns your answers into short stories for resumes and interviews.</p>', { right: btn('Add a story', { act: 'editStory', a: [''], small: true }), id: 'stories' }) + (d.review.started ? importCard(d) : '');
 }
@@ -156,7 +163,7 @@ SCREENS.resume = { draw(d) {
   return head('Resume Studio', 'Click any sentence to change it. Names, jobs and dates come from your profile.', make) + `<div class="studio"><div>${paper(r)}</div><aside>
     ${card('This resume', `<p><b>${esc(r.kind === 'master' ? 'Main resume' : `For ${r.job?.title || 'a job'} at ${r.job?.company || ''}`)}</b><br><span class="muted">Changed ${when(r.updated_at)}</span></p>${resumeChecks(r)}
       <div class="row">${btn('Make the files', { work: 'resume:export', a: [r.id], primary: true, off: r.issues.length > 0 })}${r.checked.stale ? btn('Check again', { work: 'resume:recheck', a: [r.id] }) : ''}</div>${fileButtons(r)}`)}
-    ${scoreCard(r.score, 'Resume score', d.imported && r.kind === 'master' ? `<p class="muted">The one you uploaded scored ${d.imported.score}.</p>` : '')}
+    ${r.kind === 'master' && d.better?.before && d.better.after && r.id === d.list.find(x => x.kind === 'master')?.id ? betterCard(d.better) : ''}${scoreCard(r.score, 'Resume score')}
     ${card('PDF with your photo', `<p class="muted">${d.photo ? 'For handing over in person or when somebody asks for one. Forms always get the version without a photo.' : 'Add a photo under Career profile first.'}</p><div class="row">${btn('Save a PDF with photo', { act: 'photoPdf', a: [r.id], off: !d.photo || r.issues.length > 0 })}</div>`)}
     ${card('Design', `<div class="picks">${Object.entries(d.templates).map(([key, t]) => btn(t.label, { run: 'resume:template', a: [r.id, key], cls: r.template === key ? 'on' : '' })).join('')}</div><p class="muted">All three are one column with standard headings, so screening software can read them.</p>`)}
     ${r.keywords ? card('', keywordRow(r.keywords)) : ''}

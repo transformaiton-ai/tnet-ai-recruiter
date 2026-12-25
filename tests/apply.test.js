@@ -54,8 +54,12 @@ test('sign-in walls, robot checks and closed jobs stop the work', async t => {
   assert.throws(() => applier.add(job('quickcash-remote')), /scam/);
 });
 
+test('without auto mode nothing goes out alone, also when it was on before', async t => {
+  const { applier, site, job } = await setup(t, { applyMode: 'auto', autopilot: false }); assert.equal(await applier.prepare(applier.add(job('pelican-qa-analyst'))), 'ready'); assert.equal(site.sent.length, 0);
+});
+
 test('full auto submits only when no step belongs to the user', async t => {
-  const { applier, store, site, settings, job } = await setup(t, { applyMode: 'auto' }), id = applier.add(job('pelican-qa-analyst'));
+  const { applier, store, site, settings, job } = await setup(t, { applyMode: 'auto', autopilot: true }), id = applier.add(job('pelican-qa-analyst'));
   assert.equal(await applier.prepare(id), 'submitted'); assert.equal(site.sent[0].values.start, 'Two weeks'); assert.equal(list(store)[0].mode, 'auto');
   settings.applyMode = 'after5'; const h = applier.add(job('fieldwork-designer')); assert.equal(await applier.prepare(h), 'ready');
   settings.applyMode = 'auto'; require('../app/qa/library').save(store, { canonical: 'Years of hands-on Kafka experience', answer: '0', answer_type: 'number' }); require('../app/qa/library').save(store, { canonical: 'Have you led a team of engineers?', answer: 'Yes', answer_type: 'yesno' });

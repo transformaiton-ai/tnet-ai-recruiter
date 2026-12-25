@@ -14,11 +14,22 @@ const { uid, now, clean, words, norm, similar, parse } = require('../text');
 const AI_JOBS = 20, BATCH = 5, SUSPICIOUS = 60;
 
 // ---------- what to search for ----------
+// The titles the user typed on Job hunt win. Without any, the chosen career routes and the profile decide.
+const lines = v => String(v || '').split('\n').map(x => clean(x, 80)).filter(Boolean);
 function searches(store) {
+  const own = lines(P.pref(store, 'search_titles')); if (own.length) return own;
   const picked = store.all('SELECT * FROM career_route WHERE chosen=1 ORDER BY pay_high DESC').flatMap(r => [r.title, ...parse(r.search_titles, [])]), pr = P.prefs(store), c = P.contact(store);
   const all = picked.length ? picked : [pr.dream_role, c.headline, ...P.read(store).experience.slice(0, 3).map(e => e.title)];
   return [...new Map(all.filter(Boolean).map(t => [norm(t), clean(t, 80)])).values()].slice(0, 12);
 }
+// Titles, or words that rule a job out: a short list the user keeps by hand.
+function setList(store, key, values) {
+  if (!['search_titles', 'leave_out'].includes(key)) throw new Error('Unknown list.'); const all = [...new Map([].concat(values || []).map(v => clean(v, 80)).filter(Boolean).map(v => [norm(v), v])).values()];
+  if (all.length > 12) throw new Error('Twelve are enough. Take one out first.'); if (key === 'leave_out' && all.some(v => norm(v).replace(/ /g, '').length < 3)) throw new Error('Use words with at least 3 letters.'); P.setPref(store, key, all.join('\n')); return all;
+}
+const criteria = store => ({ titles: lines(P.pref(store, 'search_titles')), from: searches(store), leaveOut: lines(P.pref(store, 'leave_out')), never: store.all('SELECT company FROM do_not_apply ORDER BY company').map(r => r.company) });
+// The user wants to see this company's jobs again.
+function allow(store, company) { store.run('DELETE FROM do_not_apply WHERE company=?', companyKey(company)); store.run("UPDATE job SET status='new', do_not_apply_reason=NULL WHERE status='skipped' AND do_not_apply_reason IS NOT NULL AND canonical_key LIKE ?", companyKey(company).replace(/[%_]/g, '') + '|%'); }
 const RANKS = new Set(words('senior junior lead staff principal head manager director associate mid 1 2 3 4 remote contract the of and in for a'));
 const SAME = [['qa', 'quality', 'test', 'tester', 'testing', 'sdet', 'assurance'], ['engineer', 'engineering', 'developer', 'development', 'programmer'], ['automation', 'automated', 'sdet'], ['designer', 'design'], ['analyst', 'analytics', 'analysis'], ['recruiter', 'recruiting', 'recruitment', 'talent'], ['manager', 'management'], ['administrator', 'admin'], ['devops', 'sre', 'reliability', 'platform'], ['frontend', 'front'], ['backend', 'back'], ['nurse', 'nursing', 'rn'], ['accountant', 'accounting']];
 // Words that only say "a person who does it". For a clear specialty (QA, design, nursing) they may differ.
@@ -127,7 +138,7 @@ const good = (store, j) => !parse(j.knockouts, []).length && (j.scam_score || 0)
 const byBest = (a, b) => (b.fit_score || 0) - (b.ghost_score || 0) / 5 - ((a.fit_score || 0) - (a.ghost_score || 0) / 5) || (Date.parse(b.posted_at) || 0) - (Date.parse(a.posted_at) || 0) || (b.salary_max || 0) - (a.salary_max || 0);
 const digest = store => store.all("SELECT * FROM job WHERE status IN ('new','saved','queue') AND fit_score IS NOT NULL").filter(j => good(store, j)).sort(byBest).slice(0, 10);
 
-const TABS = { best: 'Best matches', queue: 'In line to apply', saved: 'Saved', out: 'Not a match', suspicious: 'Suspicious', skipped: 'Skipped' };
+const TABS = { best: 'Best matches', queue: 'In line to apply', saved: 'Favorites', out: 'Not a match', suspicious: 'Suspicious', skipped: 'Skipped' };
 const tabOf = (store, j) => (j.status === 'skipped' || j.status === 'closed' ? 'skipped' : (j.scam_score || 0) >= SUSPICIOUS ? 'suspicious' : j.status === 'applied' ? null : j.status === 'queue' ? 'queue' : j.status === 'saved' ? 'saved' : good(store, j) ? 'best' : 'out');
 const view = j => ({ id: j.id, title: j.title, company: j.company, location: j.location, remote: j.remote, type: j.employment_type, pay: j.salary_max ? { low: j.salary_min, high: j.salary_max, basis: j.salary_basis } : null, posted: j.posted_at, fit: j.fit_score, reasons: parse(j.fit_reasons, []), risk: j.risk, knockouts: parse(j.knockouts, []), scam: j.scam_score || 0, scamReasons: parse(j.scam_reasons, []), ghost: j.ghost_score || 0, status: j.status, by: j.scored_by, url: j.apply_url });
 function board(store) {
@@ -157,4 +168,4 @@ async function addManual(ctx, input, sourceId = 'manual') {
   return r.id;
 }
 
-module.exports = { hunt, searches, titleFits, canonical, companyKey, upsert, scoreByRules, scoreByAi, board, one, view, setStatus, doNotApply, addLink, addManual, digest, addBoard, removeBoard, custom, boardsOff, getJob, good, byBest, TABS, SUSPICIOUS };
+module.exports = { hunt, searches, setList, criteria, allow, titleFits, canonical, companyKey, upsert, scoreByRules, scoreByAi, board, one, view, setStatus, doNotApply, addLink, addManual, digest, addBoard, removeBoard, custom, boardsOff, getJob, good, byBest, TABS, SUSPICIOUS };

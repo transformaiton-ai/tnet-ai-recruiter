@@ -13,6 +13,7 @@ const { readResume } = require('../profile/import');
 const { plan, choose, askType } = require('./fields');
 const { mayTick } = require('./truth');
 const plans = require('../plans');
+const allowance = require('./allowance');
 const { stillOpen } = require('../discovery/lookup');
 const { uid, now, clean, long, parse, norm } = require('../text');
 
@@ -49,13 +50,13 @@ class Applier {
     this.store.run("UPDATE job SET status='queue' WHERE id=?", jobId); this.event(id, 'queued'); this.ctx.changed?.(); return id;
   }
 
-  // How many more applications today's plan allows. One that is still on its way counts too.
+  // How many more applications the plan allows in these 24 hours. One that is still on its way counts too.
   left() {
-    const { perDay } = plans.current(this.ctx.live || this.store), day = new Date(); day.setHours(0, 0, 0, 0);
-    const going = this.store.get("SELECT COUNT(*) n FROM application a WHERE (state IN ('queued','tailoring','filling','submitting') OR (state='needs_answer' AND updated_at>=?)) AND NOT EXISTS (SELECT 1 FROM application_event e WHERE e.application_id=a.id AND e.kind IN ('ready','submitted'))", day.toISOString()).n;
-    return Math.max(0, perDay - require('./autopilot').today(this.store) - going);
+    const v = allowance.view(this.ctx);
+    const going = this.store.get("SELECT COUNT(*) n FROM application a WHERE (state IN ('queued','tailoring','filling','submitting') OR (state='needs_answer' AND updated_at>=?)) AND NOT EXISTS (SELECT 1 FROM application_event e WHERE e.application_id=a.id AND e.kind IN ('ready','submitted'))", v.since).n;
+    return Math.max(0, v.left - going);
   }
-  room(n) { if (this.left() >= n) return; const p = plans.current(this.ctx.live || this.store); throw new Error(`Your ${p.label} plan covers ${p.perDay} applications a day, and today’s are used. ${p.id === 'hired' ? 'More tomorrow.' : 'More tomorrow, or see Plans in Settings.'}`); }
+  room(n) { if (this.left() >= n) return; const v = allowance.view(this.ctx); throw plans.needsPlan(v.left ? `Your plan covers ${v.perDay} applications a day, and Alo is still working on the last of them.` : allowance.usedUp(v), 'allowance'); }
 
   // ---------- files ----------
   letterFile(app, job, text) {
@@ -230,7 +231,8 @@ class Applier {
     // Approved on the daily list: the user agreed that Alo sends it, open questions from confirmed facts included.
     // Voluntary questions that only the user may answer stay empty. A required one still holds it.
     if (app.approved === 1) return !left.some(l => l.required);
-    if (s.applyMode === 'review' || left.length || src?.user_submits || [...answers.values()].some(a => a.sensitive && a.sensitive !== 'personal' && a.sensitive !== 'normal' && !a.standing || a.written)) return false;
+    // Everything else goes out alone only while auto mode is on. Without it, a job the user had prepared waits for them.
+    if (!s.autopilot || s.applyMode === 'review' || left.length || src?.user_submits || [...answers.values()].some(a => a.sensitive && a.sensitive !== 'personal' && a.sensitive !== 'normal' && !a.standing || a.written)) return false;
     if (s.applyMode === 'auto') return true;
     return this.store.get("SELECT COUNT(*) n FROM application WHERE source_id=? AND mode='review' AND submitted_at IS NOT NULL", app.source_id).n >= 5;
   }

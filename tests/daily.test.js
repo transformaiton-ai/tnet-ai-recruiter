@@ -7,17 +7,18 @@ const qa = require('../app/qa/library');
 const daily = require('../app/apply/daily');
 const { Applier, list } = require('../app/apply/engine');
 const { Autopilot } = require('../app/apply/autopilot');
+const { window24 } = require('../app/apply/allowance');
 const { plan, DECLINE } = require('../app/apply/fields');
 const { truthOnly, mayTick } = require('../app/apply/truth');
 const { jobs } = require('../app/practice/server');
 const { normalize } = require('../app/discovery/ats-public');
-const { tempStore } = require('./helpers');
+const { tempStore, bought } = require('./helpers');
 const { fakeBrain, samProfile } = require('./fake');
 const { FakeHands, fakeSite } = require('./fake-hands');
 
 const BASE = { creativity: 'balanced', template: 'classic', secondCheck: false, coverLetters: 'asked', applyMode: 'review', whenSilent: 'later', answerMinutes: 1, quota: 10, minFit: 40, hoursFrom: 0, hoursTo: 24, workDays: [], autopilot: false, paused: false, plan: 'claude', dnd: false, tailor: true, standingAnswers: false };
-function setup(t, over = {}, hands = o => new FakeHands(o.site, o)) {
-  const store = tempStore(t); sources.seedPractice(store); const p = samProfile(store), site = fakeSite(), said = [], settings = { ...BASE, ...over };
+function setup(t, { bought: mine = 'unlimited', ...over } = {}, hands = o => new FakeHands(o.site, o)) {
+  if (mine) bought(t, mine); const store = tempStore(t); sources.seedPractice(store); const p = samProfile(store), site = fakeSite(), said = [], settings = { ...BASE, ...over };
   const raw = { headline: 'QA Automation Lead', summary: { text: 'QA automation lead with 9 years of experience.', refs: [p.experience[0].id] }, skills: [{ group: 'Skills', items: [{ label: 'SQL', ref: p.facts.find(f => f.label === 'SQL').id }] }], roles: p.experience.map(e => ({ ref: e.id, bullets: [] })), projects: [] }, bullet = p.facts.find(f => f.label.includes('850 tests')).id;
   const answers = { resume_tailored: raw, answer_match: { match: 0, sure: false }, job_read: { must: ['Playwright'], nice: [], duties: [], seniority: 'lead', years: null, clearance: false, license: '', sponsorship: 'unknown', onsite: 'remote' }, form_essay: { can_answer: true, sentences: [{ text: 'I built the Playwright regression suite at Brightpay, 850 tests that run on every pull request there.', refs: ['F2', bullet] }, { text: 'It cut the release check from 3 days to 4 hours.', refs: [bullet] }] } };
   const ctx = { store, brain: fakeBrain(o => answers[o.kind]), settings: () => settings, dir: store.dir, fast: true, stillOpen: async () => true, openHands: async o => hands({ ...o, site }), notify: (kind, x) => said.push([kind, x]) };
@@ -71,9 +72,26 @@ test('one sign-in lets every application for that site go on', async t => {
   site.signedIn = true; assert.equal(desk.autopilot.signedIn(a.id), 1); await run(); assert.notEqual(list(store)[0].needs, 'sign_in');
 });
 
-test('the plan’s daily number holds, however the job came in', async t => {
-  const { desk, store, applier } = setup(t); for (let i = 0; i < 10; i++) store.run("INSERT INTO application (id,job_id,state,created_at,updated_at) VALUES (?,?,'submitted',?,?)", 'x' + i, 'j' + i, new Date().toISOString(), new Date().toISOString()), applier.event('x' + i, 'submitted');
-  assert.equal(applier.left(), 0); assert.equal(daily.build(desk).jobs.length, 0); assert.throws(() => applier.add(store.get("SELECT id FROM job WHERE apply_url LIKE '%pelican%'").id), /Free plan covers 10/);
+// Writes an application that got ready at this time, or was sent by the user alone.
+const past = (store, id, at, { by = 'review', kind = 'ready', detail = '' } = {}) => { store.run("INSERT INTO application (id,job_id,state,mode,created_at,updated_at) VALUES (?,?,'submitted',?,?,?)", id, 'j' + id, by, at, at); store.run('INSERT INTO application_event (application_id,at,kind,detail) VALUES (?,?,?,?)', id, at, kind, detail); };
+const back = h => new Date(Date.now() - h * 3600e3).toISOString();
+
+test('5 a day are free, however the job came in, and the refusal says when the next ones open', async t => {
+  const { desk, store, applier, settings, said } = setup(t, { bought: null, minFit: 40 }), pelican = store.get("SELECT id FROM job WHERE apply_url LIKE '%pelican%'").id; for (let i = 0; i < 4; i++) past(store, 'x' + i, back(3));
+  assert.equal(applier.left(), 1); assert.equal(daily.build(desk).jobs.length, 1); past(store, 'x4', back(2));
+  assert.equal(applier.left(), 0); assert.equal(daily.build(desk).jobs.length, 0); assert.throws(() => applier.add(pelican), e => e.kind === 'allowance' && /today’s 5 applications\. The next 5 open (today|tomorrow) at \d+:00 [AP]M/.test(e.message));
+  settings.autopilot = true; settings.workDays = [0, 1, 2, 3, 4, 5, 6]; assert.equal(desk.autopilot.pick(), null); assert.match(desk.autopilot.status, /The next 5 open/); desk.autopilot.pick(); assert.equal(said.filter(([k]) => k === 'allowance').length, 1, 'said once');
+  bought(t, 'pro'); assert.equal(applier.left(), 5, 'a bigger plan opens more at once'); assert.ok(desk.autopilot.pick());
+});
+test('the number opens again 24 hours after the first one, on the full hour, and never drifts', t => {
+  const { store } = setup(t), at = h => new Date(2027, 0, 10, 9, 20).getTime() + h * 3600e3, w = (h, x = {}) => past(store, 'y' + h + (x.id || ''), new Date(at(h)).toISOString(), x);
+  w(0); w(2); w(5); assert.deepEqual([window24(store, at(6)).used, new Date(window24(store, at(6)).opens).getHours(), new Date(window24(store, at(6)).opens).getMinutes()], [3, 9, 0]);
+  assert.equal(window24(store, at(23.6)).used, 3); assert.equal(window24(store, at(23.7)).used, 0); assert.equal(window24(store, at(23.7)).opens, null);
+  w(24); assert.equal(window24(store, at(25)).used, 1); assert.equal(new Date(window24(store, at(25)).opens).getHours(), 9);
+  w(26, { by: 'you', kind: 'submitted' }); w(27, { kind: 'submitted', detail: 'Changed by you', by: null }); assert.equal(window24(store, at(28)).used, 1, 'what the user sends alone is free');
+});
+test('what the user saved for later is never sent by auto mode, only from the list they approve', t => {
+  const { desk, store, settings } = setup(t, { autopilot: true, workDays: [0, 1, 2, 3, 4, 5, 6] }); settings.minFit = 0; store.run("UPDATE job SET status='saved'"); assert.equal(desk.autopilot.pick(), null); assert.ok(daily.build(desk).jobs.length > 0);
 });
 
 test('with one resume for all jobs, no new one is written', async t => {

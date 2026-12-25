@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('recruiter', {
     if (!r.ok) throw new Error(r.error);
     return r.value;
   },
+  ask: (name, ...args) => ipcRenderer.invoke(name, ...args), // the whole answer, with the kind of a failure
   onState: fn => ipcRenderer.on('state', (_e, s) => fn(s)),
   on: (name, fn) => { if (['go', 'say', 'question', 'coach'].includes(name)) ipcRenderer.on(name, (_e, ...a) => fn(...a)); },
 });

@@ -24,7 +24,9 @@ const qa = require('./qa/library');
 const questions = require('./qa/questions');
 const apply = require('./apply/engine');
 const autopilot = require('./apply/autopilot');
+const allowance = require('./apply/allowance');
 const inbox = require('./mail/inbox');
+const rules = require('./mail/rules');
 const connect = require('./mail/connect');
 const Cal = require('./calendar/interviews');
 const prep = require('./interviews/prep');
@@ -32,7 +34,7 @@ const coach = require('./coach/coach');
 const dash = require('./insights/dashboard');
 const offers = require('./insights/offers');
 const { MODELS } = require('./speech/whisper');
-const { now, clean, parse, norm } = require('./text');
+const { now, clean, parse, norm, localDay } = require('./text');
 
 const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
 const picture = f => { try { return f && fs.existsSync(f) ? 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64') : null; } catch { return null; } };
@@ -43,26 +45,35 @@ function yearsFact(store, question, value) {
   const label = question.match(new RegExp(known[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'))?.[0] || known[0]; P.addFact(store, { kind: 'skill', label, years: n || null, level: n ? 'used it' : 'no' }, { source: 'answer', verified: 1 });
 }
 
+// What Alo made better: the resume the user came with against the one he wrote, part by part.
+function better(d) {
+  const a = importScore(d), b = masterScore(d); if (!a || !b) return a || b ? { before: a, after: b, parts: [] } : null;
+  return { before: a, after: b, parts: b.parts.map(p => { const was = a.parts.find(x => x.id === p.id || x.label === p.label); return { label: p.label, of: p.of, before: was ? was.got : 0, after: p.got }; }) };
+}
 const importScore = d => rank.ofImport(P.read(d.store), d.store.setting('importedResume', null));
-const profile = d => ({ review: review.view(d.store), sheet: career.sheet(d.store), photo: photo.url(d), imported: d.store.setting('importedResume', null), score: importScore(d), masterScore: masterScore(d), linkedin: linkedin.view(d.store), contact: P.contact(d.store), ready: P.contactReady(d.store), ...P.read(d.store), counts: P.counts(d.store), kinds: P.KINDS, interview: { open: career.open(d.store), progress: career.progress(d.store), last: career.turns(d.store).filter(t => t.answered_at && !t.skipped).slice(-6) }, routes: routes.all(d.store), jobsFinder: !d.practice && jobsFinder.available(), jobsFinderResume: !!P.pref(d.store, 'jobs_finder_resume'), sample: RESUME });
+const profile = d => ({ review: review.view(d.store), sheet: career.sheet(d.store), photo: photo.url(d), imported: d.store.setting('importedResume', null), score: importScore(d), masterScore: masterScore(d), better: better(d), linkedin: linkedin.view(d.store), contact: P.contact(d.store), ready: P.contactReady(d.store), ...P.read(d.store), counts: P.counts(d.store), kinds: P.KINDS, interview: { open: career.open(d.store), progress: career.progress(d.store), last: career.turns(d.store).filter(t => t.answered_at && !t.skipped).slice(-6) }, routes: routes.all(d.store), jobsFinder: !d.practice && jobsFinder.available(), jobsFinderResume: !!P.pref(d.store, 'jobs_finder_resume'), sample: RESUME });
 const masterScore = d => { const m = studio.latestMaster(d.store); return m ? rank.ofResume(studio.get(d.store, m.id), P.verified(d.store)) : null; };
-const status = d => { const s = d.ctx.settings(), batch = d.autopilot.batchView(); return { on: s.autopilot, text: d.applier.running ? 'Working' : d.autopilot.gate() || (s.autopilot || batch ? d.autopilot.status : 'Off'), running: d.applier.running, today: autopilot.today(d.store), quota: autopilot.quotaOf(d.ctx), batch, last: d.autopilot.batchView(d.store.setting('lastBatch', null)), mode: s.applyMode, stops: d.store.setting('siteStops', {}) }; };
+const status = d => { const s = d.ctx.settings(), batch = d.autopilot.batchView(); return { on: s.autopilot, text: d.applier.running ? 'Working' : d.autopilot.gate() || (s.autopilot || batch ? d.autopilot.status : 'Off'), running: d.applier.running, today: allowance.view(d.ctx).used, quota: autopilot.quotaOf(d.ctx), batch, last: d.autopilot.batchView(d.store.setting('lastBatch', null)), mode: s.applyMode, stops: d.store.setting('siteStops', {}) }; };
 
+// What the user can set right on Job hunt. The same answers as in the Career profile.
+const CRITERIA = ['work_style', 'zip', 'miles', 'salary_floor', 'contract', 'hourly_floor', 'industries', 'deal_breakers'];
 const SCREENS = {
   home: d => {
     const c = P.counts(d.store), g = career.progress(d.store), apps = d.store.all('SELECT state FROM application'), n = s => apps.filter(a => s.includes(a.state)).length;
-    return { review: review.view(d.store), daily: daily.size(d) ? daily.build(d).jobs.length : 0, profile: { ready: P.contactReady(d.store), ...c }, interviewLeft: g.reduce((x, p) => x + p.left, 0), routes: routes.all(d.store).filter(r => r.chosen).map(r => r.title), wanted: hunt.searches(d.store), master: !!studio.latestMaster(d.store), hunted: d.store.setting('lastHunt', null)?.at || null, digest: hunt.digest(d.store).map(hunt.view), ready: n(['ready']), needs: n(['needs_answer', 'needs_you']), submitted: n(apply.SENT), autopilot: status(d), questions: questions.open(d.store), drafts: d.store.get("SELECT COUNT(*) n FROM draft WHERE state='pending'").n, interviews: Cal.all(d.store).filter(i => ['booked', 'moved'].includes(i.status) && Date.parse(i.ends_at) > Date.now()).slice(0, 3), log: d.store.all('SELECT at, kind, text FROM run_log WHERE at>=? ORDER BY id DESC LIMIT 12', dayStart()) };
+    const m = d.store.setting('morning', null);
+    return { better: better(d), morning: m && m.day === localDay() ? m : null, review: review.view(d.store), daily: daily.size(d) ? daily.build(d).jobs.length : 0, profile: { ready: P.contactReady(d.store), ...c }, interviewLeft: g.reduce((x, p) => x + p.left, 0), routes: routes.all(d.store).filter(r => r.chosen).map(r => r.title), wanted: hunt.searches(d.store), master: !!studio.latestMaster(d.store), hunted: d.store.setting('lastHunt', null)?.at || null, digest: hunt.digest(d.store).map(hunt.view), ready: n(['ready']), needs: n(['needs_answer', 'needs_you']), submitted: n(apply.SENT), autopilot: status(d), questions: questions.open(d.store), drafts: d.store.get("SELECT COUNT(*) n FROM draft WHERE state='pending'").n, interviews: Cal.all(d.store).filter(i => ['booked', 'moved'].includes(i.status) && Date.parse(i.ends_at) > Date.now()).slice(0, 3), log: d.store.all('SELECT at, kind, text FROM run_log WHERE at>=? ORDER BY id DESC LIMIT 12', dayStart()) };
   },
   profile,
-  resume: (d, id) => { const list = studio.all(d.store).map(r => ({ ...r, job: r.job_id ? d.store.get('SELECT title, company FROM job WHERE id=?', r.job_id) : null })), pick = id && list.some(r => r.id === id) ? id : list[0]?.id; return { list, current: pick ? scored(d, studio.get(d.store, pick)) : null, photo: !!photo.url(d), imported: importScore(d), templates: studio.TEMPLATES, levels: studio.LEVELS, ready: P.contactReady(d.store) && P.counts(d.store).roles > 0 }; },
+  resume: (d, id) => { const list = studio.all(d.store).map(r => ({ ...r, job: r.job_id ? d.store.get('SELECT title, company FROM job WHERE id=?', r.job_id) : null })), pick = id && list.some(r => r.id === id) ? id : list[0]?.id; return { list, current: pick ? scored(d, studio.get(d.store, pick)) : null, photo: !!photo.url(d), better: better(d), templates: studio.TEMPLATES, levels: studio.LEVELS, ready: P.contactReady(d.store) && P.counts(d.store).roles > 0 }; },
   boards: d => boards.view(d.store),
   linkedin: d => ({ ...linkedin.view(d.store), photo: photo.url(d), ready: review.view(d.store).ready }),
-  hunt: d => ({ ...hunt.board(d.store), daily: daily.build(d), ready: review.view(d.store), progress: d.progress.hunt || '', on: sources.list(d.store).filter(s => s.enabled_search && !s.locked).length }),
+  hunt: d => ({ ...hunt.board(d.store), criteria: hunt.criteria(d.store), sheet: career.sheet(d.store).filter(x => CRITERIA.includes(x.key)), daily: daily.build(d), ready: review.view(d.store), progress: d.progress.hunt || '', on: sources.list(d.store).filter(s => s.enabled_search && !s.locked).length }),
   job: (d, id) => { const j = hunt.one(d.store, id), app = j.application ? apply.list(d.store).find(a => a.id === j.application.id) : null; return { ...j, app, resume: app?.resumeId ? studio.get(d.store, app.resumeId) : studio.all(d.store).filter(r => r.job_id === id).map(r => studio.get(d.store, r.id))[0] || null }; },
   applications: d => ({ list: apply.list(d.store), autopilot: status(d), questions: questions.open(d.store), states: apply.STATES, sent: apply.SENT, cost: dash.cost(d.store, null, autopilot.quotaOf(d.ctx)) }),
   application: (d, id) => { const a = apply.list(d.store).find(x => x.id === id); if (!a) throw new Error('That application is gone.'); return { ...a, history: apply.history(d.store, id), image: picture(d.applier.row(id).evidence_path), resume: a.resumeId ? studio.get(d.store, a.resumeId) : null, open: !!d.applier.page(id), questions: questions.open(d.store).filter(q => q.application_id === id), sentStates: apply.SENT, confirmed: d.applier.confirmed(id) || {} }; },
   answers: d => ({ rows: qa.rows(d.store).map(r => ({ ...r, job: r.context?.job_id ? d.store.get('SELECT title, company FROM job WHERE id=?', r.context.job_id) : null })), questions: questions.open(d.store) }),
   inbox: d => ({ ...inbox.view(d.store), practice: d.practice, connected: d.practice || !!d.connector().mail, canSend: d.practice || d.connector().canSend }),
+  rules: d => ({ ...rules.all(d.ctx), connected: d.practice || !!d.connector().mail, canSend: d.practice || d.connector().canSend, calendar: d.practice || !!d.connector().cal }),
   calendar: d => ({ list: Cal.all(d.store).filter(i => i.status !== 'live'), connected: d.practice || !!d.connector().cal }),
   prep: d => ({ interviews: Cal.all(d.store).filter(i => ['booked', 'moved', 'done'].includes(i.status)).map(i => ({ ...i, transcript: !!i.transcript_path })), past: prep.past(d.store), modes: prep.MODES, coach: d.coach.view() }),
   mock: (d, id) => prep.view(d.store, id),
@@ -72,6 +83,7 @@ const SCREENS = {
   settings: () => ({}),
 };
 
+const rescore = d => hunt.scoreByRules(d.store, d.store.all("SELECT id FROM job WHERE status IN ('new','saved','queue')").map(x => x.id));
 // quick: database only. work: [kind, function].
 const quick = {
   'profile:contact': (d, c) => P.saveContact(d.store, c, { confirmed: true }),
@@ -81,7 +93,8 @@ const quick = {
   'profile:confirm': (d, t, ids, yes) => P.confirm(d.store, t, ids, yes !== false),
   'profile:confirmAll': d => P.confirmResume(d.store),
   'profile:remove': (d, t, id) => P.remove(d.store, t, id),
-  'profile:pref': (d, k, v) => { career.set(d.store, k, v); hunt.scoreByRules(d.store, d.store.all("SELECT id FROM job WHERE status IN ('new','saved','queue')").map(x => x.id)); },
+  'profile:pref': (d, k, v) => { career.set(d.store, k, v); rescore(d); },
+  'hunt:list': (d, key, values) => { const all = hunt.setList(d.store, key, values); rescore(d); return all; }, 'job:allow': (d, company) => hunt.allow(d.store, company),
   'review:confirm': (d, part) => review.confirm(d.store, part), 'photo:remove': d => photo.remove(d),
   'linkedin:paste': (d, text) => linkedin.paste(d.ctx, text), 'linkedin:approve': (d, id, text) => linkedin.approve(d.store, id, text), 'linkedin:drop': (d, id) => linkedin.drop(d.store, id),
   'daily:remove': (d, id) => daily.remove(d, id), 'daily:approve': (d, o) => daily.approve(d, o || {}), 'daily:stop': d => daily.stop(d), 'apply:signedIn': (d, id) => { const n = d.autopilot.signedIn(id); d.kick?.(); return n; },
@@ -98,7 +111,7 @@ const quick = {
   'apply:mark': (d, id) => d.applier.markSubmitted(id), 'apply:stage': (d, id, s) => apply.stage(d.store, id, s), 'apply:note': (d, id, t) => apply.note(d.store, id, t),
   'apply:letter': (d, id, text) => { const a = d.applier.row(id), job = hunt.getJob(d.store, a.job_id), bad = studio.letterIssues(d.store, text, job); if (bad.length) throw new Error(`${bad[0].why} Change it, or add it to your profile first.`); d.store.run('UPDATE application SET cover_letter=? WHERE id=?', String(text).slice(0, 8000), id); },
   'qa:save': (d, r) => qa.save(d.store, r), 'qa:remove': (d, id) => qa.remove(d.store, id), 'qa:import': (d, text) => qa.importAll(d.store, text),
-  'inbox:edit': (d, id, body) => inbox.edit(d.ctx, id, body), 'inbox:discard': (d, id) => inbox.discard(d.store, id), 'inbox:sent': (d, id) => inbox.markSent(d.store, id), 'inbox:handled': (d, id) => d.store.run("UPDATE thread SET state='handled' WHERE id=?", id),
+  'inbox:edit': (d, id, body) => inbox.edit(d.ctx, id, body), 'inbox:discard': (d, id) => inbox.discard(d.store, id), 'inbox:sent': (d, id) => inbox.markSent(d.ctx, id), 'mail:rule': (d, kind, x) => rules.save(d.ctx, kind, x || {}), 'mail:note': (d, t) => rules.saveNote(d.ctx, t), 'inbox:handled': (d, id) => d.store.run("UPDATE thread SET state='handled' WHERE id=?", id),
   'calendar:outcome': (d, id, t) => Cal.outcome(d.store, id, t),
   'mock:start': (d, o) => prep.start(d.store, o),
   'coach:forget': (d, id) => coach.forget(d.store, id),

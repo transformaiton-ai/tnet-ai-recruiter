@@ -19,6 +19,7 @@ const { Whisper } = require('./speech/whisper');
 const { Hands } = require('./browser/hands');
 const { Bridge, ChromeHands } = require('./browser/chrome');
 const plans = require('./plans');
+const allowance = require('./apply/allowance');
 const api = require('./api');
 const connect = require('./mail/connect');
 const inbox = require('./mail/inbox');
@@ -62,11 +63,14 @@ const planStatus = () => Object.fromEntries(Object.entries(ai.PLANS).map(([key, 
 
 function state() {
   const d = desk(), one = (sql, ...a) => d.store.get(sql, ...a).n;
-  return { version: VERSION, platform: process.platform, settings: cfg(), plans: planStatus(), planTiers: settings.PLAN_TIERS, efforts: ai.EFFORTS, autoSend: settings.AUTO_SEND, installedWith: settings.internal(store, 'installedWith'),
+  return { version: VERSION, platform: process.platform, settings: cfg(), plans: planStatus(), planTiers: settings.PLAN_TIERS, efforts: ai.EFFORTS, installedWith: settings.internal(store, 'installedWith'),
     usage: usage.summary(store), probes: settings.internal(store, 'probes'), chat: settings.internal(store, 'chat'), speech: whisper.status(), name: P.contact(d.store).first_name || '',
     badges: { applications: one("SELECT COUNT(*) n FROM application WHERE state IN ('needs_you','needs_answer','ready')"), inbox: one("SELECT COUNT(*) n FROM draft WHERE state='pending'"), answers: questions.open(d.store).length, profile: P.counts(d.store).waiting },
-    status: api.status(d), tier: { ...plans.current(store), tiers: Object.values(plans.TIERS) }, chrome: { can: chromeWorks(), on: inChrome(), test: settings.internal(store, 'probes').chrome || null, held: d.autopilot.holdUntil > Date.now() ? d.autopilot.held : '' }, importing: d.progress.import || null, limit: Date.parse(d.store.setting('limitUntil', '')) > Date.now(), practiceUrl: practice.url, dataDir: store.dir, autostartLabel: tnet.autostartLabel, working: [...working] };
+    status: api.status(d), tier: tier(d), chrome: { can: chromeWorks(), on: inChrome(), test: settings.internal(store, 'probes').chrome || null, held: d.autopilot.holdUntil > Date.now() ? d.autopilot.held : '' }, importing: d.progress.import || null, limit: Date.parse(d.store.setting('limitUntil', '')) > Date.now(), practiceUrl: practice.url, dataDir: store.dir, autostartLabel: tnet.autostartLabel, working: [...working] };
 }
+
+// The user's version of the app, what is left of it now, and the next bigger one.
+const tier = d => { const t = plans.current(store), v = allowance.view(d.ctx); return { ...t, used: v.used, left: v.left, opens: v.opens, opensText: v.opensText, next: plans.next(t), tiers: Object.values(plans.TIERS) }; };
 
 // Where Alo works: in the user's own Chrome through Claude Code, or in a window of this app. Chrome needs the
 // Claude plan. The hidden test app stays in its own window.
@@ -84,7 +88,7 @@ const send = (w, ...a) => { if (w && !w.isDestroyed()) w.webContents.send(...a);
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1360, height: 880, minWidth: 980, minHeight: 640, title: 'TNet AI Recruiter', icon: icon('icon.png'), backgroundColor: '#f3f6f7', show: !HIDDEN,
+    width: 1360, height: 880, minWidth: 980, minHeight: 640, title: 'TNet AI Recruiter', icon: icon('icon.png'), backgroundColor: '#f5f9fc', show: !HIDDEN,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false }, // Alo also speaks while the window is hidden
   });
   tnet.guardWindow(win);
@@ -100,14 +104,14 @@ function createWindow() {
   });
 }
 
-function trayStatus() { if (cfg().paused) return 'Paused'; if (live?.coach.live || pretend?.coach.live) return 'Interview running'; return working.size ? 'Working' : cfg().autopilot ? 'Autopilot on' : 'Idle'; }
+function trayStatus() { if (cfg().paused) return 'Paused'; if (live?.coach.live || pretend?.coach.live) return 'Interview running'; return working.size ? 'Working' : cfg().autopilot ? 'Auto mode on' : 'Idle'; }
 function refreshTray() {
   if (!tray || tray.isDestroyed()) return;
   const s = cfg(), status = trayStatus(), today = api.status(desk()), n = questions.open(desk().store).length;
   tray.setToolTip(`TNet AI Recruiter: ${status}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `Status: ${status}`, enabled: false },
-    { label: `Today: ${today.today} of ${today.quota} applications`, enabled: false },
+    { label: `Applications: ${today.today} of ${today.quota} in these 24 hours`, enabled: false },
     ...(n ? [{ label: `${n} question${n === 1 ? '' : 's'} for you`, click: () => ask() }] : []),
     { type: 'separator' },
     { label: 'Open AI Recruiter', click: show },
@@ -146,9 +150,11 @@ function notify(d, kind, x) {
   if (kind === 'ready') { say(up(`${hi}an application is ready to submit.`)); note('Ready to submit', x.text, () => open('application', x.id)); }
   if (kind === 'submitted') note('Application sent', x.text, () => open('application', x.id));
   if (kind === 'limit') note('Plan limit reached', x.text);
+  if (kind === 'allowance') { const up = plans.next(plans.current(store)); say(`${hi}today’s ${x.perDay} applications are used. The next ones open ${x.opensText}.`); note(`Today’s ${x.perDay} applications are used`, `The next ${x.perDay} open ${x.opensText}.${up ? ` Or get ${up.perDay === Infinity ? 'as many as you like' : `${up.perDay} a day`} with ${up.label}, ${up.price}.` : ''}`, () => open('hunt')); }
   if (kind === 'scam') note('Careful', x.text, () => open('inbox', x.id));
   if (kind === 'interview') { say(up(`${hi}${x.change === 'cancelled' ? 'an interview was cancelled.' : x.change === 'moved' ? 'an interview was moved.' : 'you have an interview.'}`)); note({ booked: 'Interview booked', moved: 'Interview moved', cancelled: 'Interview cancelled' }[x.change] || 'Interview', x.text, () => open('calendar', x.id)); }
-  if (kind === 'reminder') { say(up(hi + x.text)); note('Reminder', up(x.text), () => open(/prep/.test(x.reminder) ? 'prep' : 'calendar', x.id)); }
+  if (kind === 'reminder') { say(up(hi + x.text)); note('Reminder', up(x.text), () => open(/prep|eve/.test(x.reminder) ? 'pack' : 'calendar', x.id)); if (x.reminder === 'interview_prep') alarm(); }
+  if (kind === 'morning') { say(`Good morning${first ? ', ' + first : ''}. ${x.text}`); note('Your day', x.text, () => open(x.today.length ? 'calendar' : 'home', x.today[0])); }
   if (kind === 'hunt' && x.text) { const l = api.daily.build(d).jobs.length; if (l) say(up(`${hi}your list for today is ready.`)); note(l ? 'Your list for today is ready' : 'Job hunt finished', l ? `${l} job${l === 1 ? '' : 's'} that fit you best. Take out what you don’t like, then approve.` : `${x.text} new jobs.`, () => open('hunt')); }
   if (kind === 'report') { say(up(hi + 'your weekly report is ready.')); note('Weekly report', x.text, () => open('dashboard')); }
   refreshTray(); push();
@@ -216,7 +222,7 @@ function allowed(e, name) {
 }
 const handle = (name, fn) => ipcMain.handle(name, async (e, ...args) => {
   if (!allowed(e, name)) return { ok: false, error: 'Not allowed.' };
-  try { return { ok: true, value: await fn(...args) }; } catch (err) { return { ok: false, error: err && err.message ? err.message : String(err) }; }
+  try { return { ok: true, value: await fn(...args) }; } catch (err) { return { ok: false, error: err && err.message ? err.message : String(err), kind: err?.kind || '' }; }
 });
 
 handle('state', () => state());
@@ -263,7 +269,12 @@ handle('chrome:test', () => job('chrome test', async () => {
   try { const list = await bridge.browsers(); for (const d of [live, pretend]) d?.autopilot.tryAgain(); kick(); return save({ ok: true, list }); } catch (e) { save({ ok: false, error: e.message, list: [] }); throw e; } finally { bridge.end().catch(() => {}); }
 }));
 handle('chrome:again', () => { for (const d of [live, pretend]) d?.autopilot.tryAgain(); push(); kick(); return true; });
-handle('plan:use', code => { const p = plans.use(store, String(code || '')); settings.set(store, 'quota', p.perDay); push(); refreshTray(); return p; });
+// A new plan starts with its full number. The next month's code of the same plan keeps the user's own number.
+handle('plan:use', code => {
+  const was = plans.current(store), p = plans.use(store, String(code || '')); if ((was.was || was.label) !== p.label) settings.set(store, 'quota', p.perDay === Infinity ? 50 : p.perDay);
+  for (const d of [live, pretend]) d?.autopilot.tryAgain(); push(); refreshTray(); kick(); return p;
+});
+handle('plan:shop', async () => { const n = plans.next(plans.current(store)), url = plans.SHOP + (n ? `?plan=${n.id}` : ''); if (!HIDDEN) await openSafe(url); return url; });
 
 handle('ai:test', () => job('plan test', async () => { const s = cfg(), r = await ai.test(s.plan, { model: s.model, meter }); store.saveSetting('limitUntil', ''); return r; }));
 handle('alo:chat', text => job('chat', async () => {
@@ -299,6 +310,7 @@ handle('speech:warm', () => { if (whisper.status().ready) whisper.start().catch(
 // Live coach
 const KEYS = { 'CommandOrControl+Shift+H': () => coachWin?.isVisible() ? coachWin.hide() : coachWin?.showInactive(), 'CommandOrControl+Shift+F': () => send(coachWin, 'coach', 'freeze'), 'CommandOrControl+Shift+Space': () => { try { desk().coach.help(); } catch (e) { send(coachWin, 'coach', 'problem', e.message); } } };
 handle('coach:start', async o => {
+  desk().coach.check(o);
   if (!whisper.status().ready) throw new Error('Set up speech first: Settings, Voice and speech, Download.'); await whisper.start();
   const v = desk().coach.start(o); if (coachWin && !coachWin.isDestroyed()) coachWin.destroy(); coachWin = windows.coach(icon('icon.png')); coachWin.once('ready-to-show', () => { if (!HIDDEN) coachWin.show(); }); coachWin.on('closed', () => { if (desk().coach.live) stopCoach(); });
   for (const [k, fn] of Object.entries(KEYS)) globalShortcut.register(k, fn); refreshTray(); push(); return v;

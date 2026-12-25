@@ -1,7 +1,9 @@
 /* Shared by all screens. All data comes from main.js through window.recruiter; this page can't reach files or the network. */
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const { call, onState, on } = window.recruiter;
+const { onState, on } = window.recruiter;
+// A failure keeps its kind, so the page can answer "that needs a bigger plan" with the plans, not with a red line.
+const call = async (name, ...a) => { const r = await window.recruiter.ask(name, ...a); if (!r.ok) throw Object.assign(new Error(r.error), { kind: r.kind }); return r.value; };
 const SCREENS = {}, ACTIONS = {};           // filled by the screens-*.js files
 let S, D = null, view = 'home', arg = null; // app state, data of the open screen, which screen
 const drafts = {};                          // what is typed but not saved yet, so a redraw never loses it
@@ -30,6 +32,10 @@ const card = (title, body, { right = '', id = '', cls = '' } = {}) => `<section 
 const empty = (img, title, text, more = '') => `<section class="card empty"><img src="assets/${img}.png" alt=""><div><h2>${esc(title)}</h2><p>${esc(text)}</p>${more ? `<div class="row">${more}</div>` : ''}</div></section>`;
 const field = (key, label, value = '', { type = 'text', rows, options, hint, placeholder = '' } = {}) => `<label class="field"><span>${esc(label)}</span>${options ? `<select data-keep="${esc(key)}">${options.map(o => { const [v, l] = [].concat(o); return `<option value="${esc(v)}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${esc(l ?? v)}</option>`; }).join('')}</select>` : rows ? `<textarea data-keep="${esc(key)}" rows="${rows}" placeholder="${esc(placeholder)}">${esc(value)}</textarea>` : `<input data-keep="${esc(key)}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}">`}${hint ? `<small>${esc(hint)}</small>` : ''}</label>`;
 const choice = (key, options, value) => `<div class="tabs" role="group">${options.map(([v, l, n]) => `<button data-act="local" data-a="${args([key, v])}" aria-pressed="${v === value}">${esc(l)}${n ? ` <i>${n}</i>` : ''}</button>`).join('')}</div>`;
+// One choice of a few, side by side. o: [value, label, off]
+const seg = (label, options, value, act, a = []) => `<div class="seg" role="group" aria-label="${esc(label)}">${options.map(([v, l, off]) => `<button data-act="${act}" data-a="${args([...a, v])}" aria-pressed="${v === value}" ${off ? 'disabled' : ''}>${esc(l)}</button>`).join('')}</div>`;
+// A ring that fills up to n of 100.
+const ring = (n, cls = '') => `<div class="ring ${cls || (n >= 85 ? 'high' : n >= 60 ? 'mid' : 'low')}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="43"/><circle class="fill" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${Math.max(0, Math.min(100, n))} 100" transform="rotate(-90 50 50)"/></svg><div><b>${n}</b><span>of 100</span></div></div>`;
 const list = a => (a.length ? `<ul class="plain">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
 const val = key => { const el = document.querySelector(`[data-keep="${CSS.escape(key)}"]`); return el ? el.value : drafts[key] ?? ''; };
 const vals = (prefix, keys) => Object.fromEntries(keys.map(x => [x, val(prefix + x)]));
@@ -47,6 +53,29 @@ function formBox({ title, text = '', fields, yes = 'Save', ok }) {
   const form = d.querySelector('form'), shut = () => { d.close(); forget(pre); }; d.onclose = null; d.querySelector('[data-close]').onclick = shut;
   form.onsubmit = async e => { e.preventDefault(); const b = form.querySelector('.primary'); b.disabled = true; try { await ok(vals(pre, fields.map(f => f[0]))); shut(); await refresh(); } catch (x) { d.querySelector('.error').textContent = x.message; } finally { b.disabled = false; } };
   d.showModal(); d.querySelector('input,textarea,select')?.focus();
+}
+
+// ---------- plans: the day's number is used, or something needs a paid plan ----------
+const aDay = t => (t.perDay === Infinity ? 'No daily limit' : `${t.perDay} applications a day`);
+const planTiles = (now, hot) => `<div class="tiers">${S.tier.tiers.map(x => `<div class="tier ${x.id === now ? 'on' : ''} ${x.id === hot ? 'hot' : ''}">${x.id === hot ? '<span class="flag">Next step</span>' : ''}<b>${esc(x.label)}</b><span class="big">${x.perDay === Infinity ? 'No limit' : x.perDay}</span><span>${x.perDay === Infinity ? 'apply all day' : 'applications a day'}</span><span class="price">${esc(x.price || '$0')}</span><small>${x.coach ? 'With the live teleprompter' : 'Everything but the teleprompter'}</small>${x.id === now ? pill('good', 'Your plan') : ''}</div>`).join('')}</div>`;
+function upgradeBox(kind = 'allowance', text = '') {
+  const t = S.tier, next = t.next, d = $('#dlg'), coach = kind === 'coach', full = t.left <= 0;
+  d.innerHTML = `<form class="wide-plans"><h2>${coach ? 'The teleprompter comes with a paid plan' : full ? `Today’s ${t.perDay} applications are used` : 'Let Alo apply to more jobs'}</h2>
+    <p>${coach ? 'It listens to the live interview and shows you what to say, from your own facts. Every paid plan has it. Prep packs, practice interviews and notes are free.' : full ? `The next ${t.perDay} open <b>${esc(t.opensText)}</b>. Wait until then, or go on now with a bigger plan.` : esc(text || 'Each plan opens more applications in every 24 hours.')}</p>${planTiles(t.id, next?.id)}
+    <p class="muted">Only applying by himself${coach ? ' and the teleprompter' : ''} depends on the plan. Searching, favorites, resumes, replies and interview prep stay on, always.</p>
+    <div class="row">${next ? '<button type="button" class="btn primary" data-shop>See the plans in the shop</button>' : ''}<button type="button" class="btn" data-close>${full && !coach ? 'I’ll wait' : 'Not now'}</button></div>
+    <div class="codebox"><label class="field"><span>You have a code already?</span><input name="code" placeholder="TNET-…" autocomplete="off"></label><button class="btn">Use this code</button></div><p class="error" role="alert"></p></form>`;
+  const f = d.querySelector('form'); d.onclose = null; f.querySelector('[data-close]').onclick = () => d.close(); f.querySelector('[data-shop]')?.addEventListener('click', () => openShop());
+  f.onsubmit = async e => { e.preventDefault(); try { await useCode(f.code.value); d.close(); } catch (x) { f.querySelector('.error').textContent = x.message; } };
+  if (d.open) d.close(); d.showModal();
+}
+const openShop = () => call('plan:shop').then(() => toast('The shop opens in your browser. After you pay you get a code: paste it here.')).catch(e => toast(e.message, true));
+async function useCode(code) { if (!String(code).trim()) throw new Error('Paste your code first.'); const p = await call('plan:use', code); toast(`${p.label} is on: ${aDay(p).toLowerCase()}.`); S = await call('state'); await refresh(); return p; }
+Object.assign(ACTIONS, { upgrade: (_e, kind) => upgradeBox(kind), shop: () => openShop() });
+// Shown where Alo would apply, as long as today's number is used up.
+function limitCard() {
+  const t = S.tier; if (t.left > 0) return ''; const n = t.next;
+  return `<section class="card limit"><div class="grow"><h2>Today’s ${t.perDay} applications are used</h2><p>The next ${t.perDay} open <b>${esc(t.opensText)}</b>. ${n ? `Don’t want to wait? ${esc(n.label)} gives you ${n.perDay === Infinity ? 'as many as you like' : `${n.perDay} a day`} for ${esc(n.price)}.` : ''} You can keep searching, saving favorites and getting your resumes ready.</p></div><div class="row">${n ? btn('Get more a day', { act: 'upgrade', a: ['allowance'], primary: true }) : ''}</div></section>`;
 }
 
 // ---------- drawing ----------
@@ -75,7 +104,7 @@ function go(name, to = null, spot) {
 // Runs something that takes time. A button never stays stuck, and every failure is shown.
 async function run(key, fn, done) {
   if (busy.has(key)) return undefined; busy.add(key); draw();
-  try { const r = await fn(); if (done) toast(done); return r === undefined ? true : r; } catch (e) { toast(e.message, true); return undefined; } finally { busy.delete(key); S = await call('state'); await refresh(); }
+  try { const r = await fn(); if (done) toast(done); return r === undefined ? true : r; } catch (e) { if (['allowance', 'coach'].includes(e.kind)) { S = await call('state'); upgradeBox(e.kind, e.message); } else toast(e.message, true); return undefined; } finally { busy.delete(key); S = await call('state'); await refresh(); }
 }
 const doit = (name, ...a) => call('do', name, ...a);
 const work = (name, ...a) => run(name + JSON.stringify(a), () => call('work', name, ...a));

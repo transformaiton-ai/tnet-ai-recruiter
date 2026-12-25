@@ -14,6 +14,11 @@ Read this file before every change. A choice written here wins over the default 
 | 2026-12-24 | **Do not disturb:** Alo works through the whole list and asks every open question at the end, one after the other. Each answer is remembered. |
 | 2026-12-24 | **Plans:** 10 applications a day are free, Pro is 20 for $4.99 a month, VIP is 40 for $9.99 a month. Pro and VIP are switched on with a code. |
 | 2026-12-25 | **The three plans are Free (10 a day), PRO (20) and HIRED (40).** HIRED is the new name of VIP; the prices stay. |
+| 2026-12-25 | **New plans, in place of all earlier ones:** Alo applies to 5 jobs a day for free, 10 for $9.99 a month (PRO), 20 for $19.99 (HIRED), without a limit for $49 (UNLIMITED). When the number is used, the user waits 24 hours or goes to the shop on transformaiton.net, pays, and pastes the code they get. |
+| 2026-12-25 | **Only applying by himself and the live teleprompter depend on the plan.** Searching, search criteria, favorites, resumes, replies and interview prep are always on. |
+| 2026-12-25 | **Replies:** the user confirms a text for each kind of email, starts with drafts, and can let Alo send by himself. |
+| 2026-12-25 | **No open-source license.** All rights reserved. The credits for parts made by others stay. |
+| 2026-12-25 | The look: baby blue, white, round buttons, in the style of Apple's website. |
 | 2026-12-24 | After a resume is read, the user confirms the page part by part. The career interview and the career routes open only after that. "What you want" has answers to choose from, no free text. |
 | 2026-12-24 | "Optimize my resume for each job" is a switch, on at first. The user can add a photo, and Alo can improve the user's LinkedIn page. |
 | 2026-12-24 | **"Tick I certify this is true for me"** is a switch, off at first. It covers statements that the user's information is true, and nothing else. This softens D6 of the spec for that one kind of box. |
@@ -25,7 +30,10 @@ Read this file before every change. A choice written here wins over the default 
 |---|---|
 | Name | TNet AI Recruiter, `tnet-ai-recruiter`. Not formally picked from the list in the spec. |
 | D1 | A new project. Jobs Finder is untouched. Its saved jobs, notes, documents and profile can be imported; its data is only read. |
-| D2 Autopilot | Off at first, and separate from the daily list. "You press Submit on every one" is its default. The user can choose "after 5 checked ones" or "by himself". |
+| D2 Auto mode (called Autopilot until 0.10) | Off at first. Turned on under Job hunt, it sends by itself after one yes. Turned on under Applications, "Who presses Submit" decides, with "You press Submit on every one" as the default. |
+| 24 hours | The day's number opens with the first application (rounded down to the full hour) and opens again 24 hours later. Only what Alo got ready or sent counts, not what the user sends alone. |
+| Favorites | They come first in the list the user approves. Auto mode never sends them, because the user kept them for later. |
+| Agreeing to a time | Alo sends "yes, that time works" by himself only if the text is confirmed, a calendar is connected, the time is free and the email names a time zone. Otherwise it is a draft. |
 | D3 Coach | Live notes are the default. The interviewer is only heard after both confirmations for that one session. |
 | D5 to D12 | The spec's safe defaults. |
 | Effort | Starts at Max for the main resume, letters, routes and prep packs. The resume for one job is capped at High: 15 seconds in place of 2 to 3 minutes, with the same checks, and a list of 40 would otherwise take a day. Quick work (scores, mail, chat) is capped at Medium. |
@@ -53,11 +61,13 @@ Read this file before every change. A choice written here wins over the default 
 | Signatures, agreements, ID numbers and passwords are never filled in | `app/apply/fields.js` |
 | A box is ticked for the user only if they turned on `truthBoxes` (off at first), every word of it is about their information being true or warns that false information can cost the application or the job, and the page shows no legal words next to it. Never where the user submits, like USAJOBS | `app/apply/truth.js`, `mayTickTruth` in `app/apply/engine.js` |
 | Work permission, sponsorship and equal-opportunity answers are only suggested, and confirmed by the user on every form, unless the user turned on "Use my saved answers" (off at first) | `app/qa/library.js`, `app/apply/fields.js`, `app/apply/engine.js` |
-| Nothing is sent without a yes: Submit pressed by the user, the job approved on the daily list, or Autopilot set to send by itself | `app/apply/engine.js`, `app/apply/daily.js` |
+| Nothing is sent without a yes: Submit pressed by the user, the job approved on the daily list, or auto mode on and set to send by itself. With auto mode off, a prepared job waits, whatever the setting says | `app/apply/engine.js`, `app/apply/daily.js` |
 | Claude in Chrome can only make the call the app prepared, and never sees what a page says | `app/browser/chrome.js`, `app/agent/carrier.js` |
 | After Submit was pressed, an application never goes back in line by itself. If it is unclear whether it went through, the user is asked to look | `submit` in `app/apply/engine.js` |
 | A button in the user's Chrome is pressed once per press, also when Chrome's answer got lost | `once` in `app/browser/page.js` |
-| Not more applications a day than the plan allows | `app/plans.js`, `app/apply/autopilot.js` |
+| Not more applications in 24 hours than the plan allows | `app/plans.js`, `app/apply/allowance.js`, `app/apply/engine.js` |
+| The live teleprompter needs a paid plan, and both confirmations every time | `app/coach/coach.js` |
+| A reply goes out by itself only with a text the user confirmed; changing the text takes the confirmation back. Pay, offers, legal questions and anything written by the AI always wait | `app/mail/rules.js`, `app/mail/inbox.js` |
 | The interview and the routes wait until every part of the resume is confirmed | `app/profile/review.js` |
 | The LinkedIn helper opens LinkedIn only after the warning is accepted, fills a box only with approved text, and never presses Save | `app/boards/linkedin.js` |
 | The home zip code never leaves the computer. Distances come from a table in the app | `app/discovery/distance.js`, `app/profile/interview.js` |
@@ -71,8 +81,8 @@ Read this file before every change. A choice written here wins over the default 
 ## Plans and codes
 
 - A code is a signed note with the plan, the last day and a number. `scripts/make-code.cjs` makes them with a private key that is only on Royal's computer, outside this project. The app holds the public half (`app/plan-key.json`) and checks codes without the internet.
-- The code is open, so somebody who can program can remove the limit. That is the price of open source and of having no server. It stops nobody who is determined, and reminds everybody else.
-- **The app sells itself, never AI.** Anthropic's terms for Claude Code (read on 2026-12-24) don't allow another company to resell Claude, to offer Claude sign-in in its own product, or to send work through people's plans for them. A person who runs Claude Code on their own computer with their own plan is fine, and that is what the app does. Limits on plans assume ordinary use by one person. **Ask Anthropic to confirm before selling PRO and HIRED.** Don't use Claude's name or logo in the name or logo of this product.
+- The app's files are on the user's computer and can be read, so somebody who can program can remove the limit. The license forbids it, but nothing stops them. That is the price of having no server.
+- **The app sells itself, never AI.** Anthropic's terms for Claude Code (read on 2026-12-24) don't allow another company to resell Claude, to offer Claude sign-in in its own product, or to send work through people's plans for them. A person who runs Claude Code on their own computer with their own plan is fine, and that is what the app does. Limits on plans assume ordinary use by one person. **Ask Anthropic to confirm before selling any plan, UNLIMITED above all.** Don't use Claude's name or logo in the name or logo of this product.
 
 ## What is known about connections
 

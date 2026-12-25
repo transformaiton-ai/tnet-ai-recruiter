@@ -1,7 +1,7 @@
 // Times and time zones. Every time that goes out names its zone.
 const ZONES = { pt: 'America/Los_Angeles', pst: 'America/Los_Angeles', pdt: 'America/Los_Angeles', pacific: 'America/Los_Angeles', mt: 'America/Denver', mst: 'America/Denver', mdt: 'America/Denver', mountain: 'America/Denver', ct: 'America/Chicago', cst: 'America/Chicago', cdt: 'America/Chicago', central: 'America/Chicago', et: 'America/New_York', est: 'America/New_York', edt: 'America/New_York', eastern: 'America/New_York', gmt: 'Europe/London', bst: 'Europe/London', utc: 'UTC', cet: 'Europe/Paris', cest: 'Europe/Paris', ist: 'Asia/Kolkata' };
 const here = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const zoneFrom = text => { const t = String(text || '').trim(); if (!t) return null; try { if (t.includes('/')) { new Intl.DateTimeFormat('en-US', { timeZone: t }); return t; } } catch { return null; } const m = t.toLowerCase().match(/[a-z]+/g) || []; return m.map(w => ZONES[w]).find(Boolean) || null; };
+const zoneFrom = text => { const t = String(text || '').trim(); if (!t) return null; try { if (t.includes('/')) { new Intl.DateTimeFormat('en-US', { timeZone: t }); return t; } } catch { return null; } if (/central europ/i.test(t)) return ZONES.cet; const m = t.toLowerCase().match(/[a-z]+/g) || []; return m.map(w => ZONES[w]).find(Boolean) || null; };
 // "2026-01-06T10:00" in a zone, as an ISO time.
 function zoned(local, tz) {
   const m = String(local).match(/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/); if (!m) return null;
@@ -33,4 +33,9 @@ function freeSlots({ busy = [], from = 9, to = 17, days = [1, 2, 3, 4, 5], buffe
   }
   return out.concat(spare).slice(0, count).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
-module.exports = { here, zoneFrom, zoned, zoneName, say, freeSlots, holiday };
+// Can the user make this time somebody else suggested? Inside their hours, nothing else around it, not too soon.
+function fits(start, { busy = [], from = 9, to = 17, days = [1, 2, 3, 4, 5], buffer = 30, minutes = 45, now = Date.now(), notice = 3 }) {
+  const a = Date.parse(start), b = a + minutes * 60000, d = new Date(a), open = new Date(a), shut = new Date(a); open.setHours(from, 0, 0, 0); shut.setHours(to, 0, 0, 0);
+  return a >= +now + notice * 3600e3 && days.includes(d.getDay()) && a >= +open && b <= +shut && !busy.some(x => a < Date.parse(x.end) + buffer * 60000 && b > Date.parse(x.start) - buffer * 60000);
+}
+module.exports = { here, zoneFrom, zoned, zoneName, say, freeSlots, fits, holiday };

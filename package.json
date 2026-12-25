@@ -1,9 +1,9 @@
 {
   "name": "tnet-ai-recruiter-dev",
-  "version": "0.10.3",
+  "version": "0.11.0",
   "private": true,
   "description": "Development scripts and tests for TNet AI Recruiter. The app itself is in app/ and is installed with install.ps1 / install.sh.",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "engines": { "node": ">=22.13.0" },
   "scripts": {
     "test": "node --test tests/*.test.js",

@@ -20,11 +20,13 @@ function reminders(desk, at = now()) {
 function packDue(desk, at = Date.now()) {
   return desk.store.all("SELECT id, starts_at, prep_pack_md FROM interview WHERE status IN ('booked','moved') AND starts_at>?", new Date(at).toISOString()).find(i => { if (desk.packed?.has(i.id + (Date.parse(i.starts_at) - at < 86400e3 ? 'b' : 'a'))) return false; if (!i.prep_pack_md) return true; const made = Date.parse(JSON.parse(i.prep_pack_md).made); return Date.parse(i.starts_at) - at < 86400e3 && at - made > 36 * 3600e3; }) || null;
 }
+const morningDue = (store, s, d = new Date()) => { const from = s.quietTo >= 5 && s.quietTo <= 11 ? s.quietTo : 8; return d.getHours() >= from && d.getHours() < 18 && store.setting('morning', {}).day !== localDay(d); };
 async function tick(desk, { live, job, last, save, findMail }) {
   const { ctx, store } = desk, s = ctx.settings(); reminders(desk); if (live !== desk) reminders(live); if (s.paused) return false;
   if (s.weeklyReport && !desk.practice && reportDue(last.report)) { save('report'); const r = dash.weekly(store); if (r.applied || r.found) ctx.notify('report', { text: 'Your weekly report is ready.' }); }
-  if (!desk.practice && last.daily !== localDay()) { save('daily', localDay()); dash.age(store); if (P.contactReady(store)) await dash.draftFollowUps(ctx); }
+  if (!desk.practice && last.daily !== localDay()) { save('daily', localDay()); dash.age(store); if (P.contactReady(store)) { await dash.draftFollowUps(ctx); await dash.draftThanks(ctx); } }
   const d = new Date(), limited = Date.parse(store.setting('limitUntil', '')) > Date.now(); if (limited) return false;
+  if (s.morning && P.contactReady(store) && P.counts(store).verified && morningDue(store, s)) { const m = await job('morning', () => dash.morning(ctx)); if (m) ctx.notify('morning', { text: m.lines.join(' '), today: m.today }); }
   const p = desk.autopilot.pick(); if (p) await job('apply', () => desk.autopilot.work(p.id, p.o)).catch(e => { if (!/already running/.test(e.message)) throw e; desk.autopilot.ask(p.id); });
   if (p && desk.autopilot.batch?.listed) return true; // the approved list goes first; everything else waits until it is done
   if (!desk.practice) {
@@ -36,4 +38,4 @@ async function tick(desk, { live, job, last, save, findMail }) {
   const i = P.counts(store).verified ? packDue(desk) : null; if (i) { (desk.packed ||= new Set()).add(i.id + (Date.parse(i.starts_at) - Date.now() < 86400e3 ? 'b' : 'a')); await job('prep', () => prep.pack(ctx, { interviewId: i.id })); }
   return !!p;
 }
-module.exports = { tick, due, huntDue, reportDue, reminders, packDue };
+module.exports = { morningDue, tick, due, huntDue, reportDue, reminders, packDue };

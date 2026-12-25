@@ -5,7 +5,7 @@ const pad = n => String(n).padStart(2, '0'), local = d => `${d.getFullYear()}-${
 let count = 0;
 // "Tuesday, December 29 at 10:00 AM works" as a date, in this year or the next.
 const said = p => { const m = p.match(/(\w+day), (\w+ \d+) at (\d+:\d+\s[AP]M)/), y = new Date().getFullYear(), d = new Date(`${m[2]}, ${y} ${m[3].replace(/\s/, ' ')}`); return d < new Date() ? new Date(`${m[2]}, ${y + 1} ${m[3].replace(/\s/, ' ')}`) : d; };
-const none = { state: 'none', local_start: '', zone: '', minutes: 0, link: '', people: [], round: '' }, mail = { category: 'other', company: '', role: '', person: '', summary: 'Not about a job.', wants_resume: false, wants_times: false, asks: [], deadline: '', interview: none };
+const none = { state: 'none', local_start: '', zone: '', minutes: 0, link: '', people: [], round: '' }, mail = { category: 'other', company: '', role: '', person: '', summary: 'Not about a job.', wants_resume: false, wants_times: false, asks: [], deadline: '', proposed: [], interview: none };
 const resume = p => {
   const roles = [...p.matchAll(/\[(exp_[0-9a-f]+|R\d+)\]/g)].map(m => m[1]).filter((x, i, a) => a.indexOf(x) === i).slice(0, 3), a = re => id(p, re);
   return { headline: 'QA Automation Lead', summary: { text: 'QA automation lead with 9 years of experience in payments and healthcare software.', refs: [roles[0]] },
@@ -27,6 +27,7 @@ const ANSWERS = {
   mail_read: p => {
     const has = re => re.test(p), north = { ...mail, category: 'interview', company: 'Northstar Labs', role: 'QA Automation Lead', person: 'Dana Whitlock' };
     if (has(/Here is the link/)) return { ...north, summary: 'They confirmed a time.', interview: { ...none, state: 'confirmed', local_start: local(said(p.slice(p.search(/Here is the link/) - 200))), minutes: 45, link: 'https://meet.northstarlabs.example/qa-lead', people: ['Marcus Bell'], round: 'Video call' } };
+    if (has(/Would .+ work for a 30 minute/)) return { ...mail, category: 'interview', company: 'Harbor Health', role: 'Lead SDET', person: 'Renee Ortiz', summary: 'They suggest a time for a 30 minute video call.', proposed: [local(said(p.slice(p.search(/Would /))))], interview: { ...none, zone: p.match(/PM ([A-Z][\w ]+?) work for/)?.[1] || '', minutes: 30, link: 'https://meet.harborhealth.example/lead-sdet', people: ['Renee Ortiz'], round: 'Video call' } };
     if (has(/What times work/)) return { ...north, summary: 'They want a 45 minute video call next week.', wants_times: true };
     if (has(/Brightline Talent/)) return { ...mail, category: 'outreach', company: 'Brightline Talent', role: 'QA analyst', person: 'Priya', summary: 'A recruiter offers a 6 month contract and asks for your resume.', wants_resume: true, asks: ['When could you start?'] };
     if (has(/few questions/)) return { ...mail, category: 'questions', company: 'Orbit Systems', role: 'Senior QA Engineer', person: 'Theo Marsh', summary: 'They ask three questions before they go on.', asks: ['What yearly salary are you looking for?', 'When could you start?', 'Have you worked with event streaming in production?'] };
