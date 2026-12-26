@@ -54,8 +54,8 @@ The AI runs on the plan of the assistant that installs the app: installed from C
 - **A download fails**: check the internet connection and run step 3 again.
 - **The app says the plan is not signed in**: run `claude` (Claude plan) or `codex login` (ChatGPT plan) in a terminal and sign in, then press **Test my plan** in the app's Settings.
 - **Alo can't reach Chrome**: the user needs Google Chrome with the Claude extension (https://claude.ai/chrome), signed in with the same Claude account. Chrome must be open. Then **Test my Chrome** in the app's Settings. Without a Claude plan, Alo uses his own window.
-- **No mail is found**: the user connects Gmail and Google Calendar once on claude.ai under Settings, Connectors, then presses **Look for connectors** in the app's Settings.
-- **Speaking doesn't work**: press **Download** under Speech in Settings. The user has to press it, because it downloads 148 MB or more.
+- **No mail is found**: the user connects Gmail and Google Calendar once on claude.ai under Settings, Connectors, then presses **Look for them** in the app's Settings, under Mail and calendar.
+- **Speaking doesn't work**: press **Download** under Voice and speech in Settings. The user has to press it, because it downloads 148 MB or more.
 
 ## Update
 
