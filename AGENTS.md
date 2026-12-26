@@ -66,7 +66,7 @@ Use **UPDATE TO LATEST** in the app's footer, or run setup again (steps 2 and 3)
 - Windows:
 
   ```
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.transformaiton\apps\tnet-ai-recruiter\install.ps1" -Uninstall
+  powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.transformaiton\apps\tnet-ai-recruiter\install.ps1" -Uninstall
   ```
 
 - macOS or Linux:
