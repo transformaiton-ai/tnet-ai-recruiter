@@ -116,9 +116,13 @@ async function hunt(ctx, { query = '', useAi = true } = {}) {
   });
   for (const id of Object.keys(A.FEEDS)) if (ids.has(id) && !ctx.stopped?.()) try { say(`Searching ${on.find(x => x.id === id).name}`); take(id, await A.FEEDS[id](request)); } catch (e) { failures.push(`${id} (${e.cause?.code || e.message})`); }
   // Boards that need a browser: one agent job each, only if switched on (and, for LinkedIn and Indeed, accepted).
+  let noChrome = false; // said once, and never held against a site. Indeed has its own window (desk.js), so it is still searched
   for (const src of on.filter(x => x.kind === 'board_browser' && !/company boards$/.test(x.name))) {
-    if (!ctx.searchBoard || ctx.stopped?.()) break;
-    try { say(`Searching ${src.name} in the Recruiter Chrome`); take(src.id, await ctx.searchBoard(src, wanted.slice(0, 2))); } catch (e) { failures.push(`${src.name} (${e.message})`); if (/limit|sign/i.test(e.message)) sources.warn?.(store, src.id, e.message); }
+    if (!ctx.searchBoard || ctx.stopped?.()) break; if (noChrome && src.id !== 'indeed') continue;
+    try { say(`Searching ${src.name} in the Recruiter Chrome`); take(src.id, await ctx.searchBoard(src, wanted.slice(0, 2))); } catch (e) {
+      if (e.kind === 'chrome' && !e.again) { noChrome = true; failures.push(`The sites Alo opens in your Chrome: ${e.message}`); continue; }
+      failures.push(`${src.name} (${e.message})`); if (e.kind !== 'chrome' && /limit|sign/i.test(e.message)) sources.warn?.(store, src.id, e.message);
+    }
   }
 
   const fresh = [];

@@ -1,6 +1,6 @@
 // Applies on the practice site through the real Chrome of whoever runs this: the app is real, Claude and
 // the Claude extension are real, the other AI answers are scripted. It uses a little of the Claude plan.
-//   <runtime>/electron.exe scripts/chrome-check.cjs <empty folder> [--jobs=pelican-qa-analyst,daylight-sdet | --jobs=all, about 15 minutes]
+//   <runtime>/electron.exe scripts/chrome-check.cjs <empty folder> [--jobs=pelican-qa-analyst,daylight-sdet | --jobs=all, about 15 minutes] [--chrome="Browser 1" when two Chromes are connected]
 const path = require('node:path');
 const fs = require('node:fs');
 const out = path.resolve(process.argv[2]), only = (process.argv.find(a => a.startsWith('--jobs=')) || '--jobs=pelican-qa-analyst,daylight-sdet').slice(7).split(',');
@@ -16,7 +16,10 @@ app.whenReady().then(async () => {
   const js = code => w.webContents.executeJavaScript(`(async()=>{${code}})()`), call = (...a) => js(`return await recruiter.call(${a.map(x => JSON.stringify(x)).join(',')})`), data = (n, a) => call('screen', n, a ?? null);
   await js("document.querySelector('[data-mode=practice]').click()"); while (!((await call('state')).settings.mode === 'practice' && (await data('home')).profile.verified > 10)) await wait(150);
   for (const [k, v] of [['minFit', 40], ['dnd', true], ['standingAnswers', true], ['truthBoxes', true]]) await call('settings:set', k, v);
-  const t = await call('chrome:test'); say('Test my Chrome:', JSON.stringify(t.probes?.chrome || (await call('state')).chrome.test));
+  // Two Chromes on one account: this check may only use the one on this computer, because the practice site runs here.
+  const seen = async () => { await call('chrome:test').catch(e => say('Test my Chrome said:', e.message)); return (await call('state')).chrome.test; }; let first = await seen(); say('connected:', JSON.stringify(first.list.map(x => [x.name, x.here])));
+  if (!first.ok) { const named = (process.argv.find(a => a.startsWith('--chrome=')) || '').slice(9), mine = first.list.find(x => (named ? x.name === named : x.here)); if (!mine) throw new Error('Say with --chrome= which one is on this computer.'); say('choosing', mine.name); await call('settings:set', 'chromeDevice', mine.id); first = await seen(); if (!first.ok) throw new Error(first.error); }
+  const t = first; say('Test my Chrome:', t.ok ? 'works' : 'does not work');
   await call('work', 'hunt:run'); const list = (await data('hunt')).daily.jobs, mine = list.filter(j => only[0] === 'all' || only.some(id => j.url?.includes(id) || j.apply_url?.includes(id))); say('list', list.length, 'chosen', mine.map(j => j.company).join(', '));
   for (const j of list.filter(x => !mine.includes(x))) await call('do', 'daily:remove', j.id);
   await call('do', 'daily:approve', { send: true }); let last = '';

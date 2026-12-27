@@ -3,7 +3,7 @@
 <p align="center"><b>Your own AI recruiter, working for you, on the AI plan you already have.</b><br>
 Alo applies to 5 jobs a day for free. By <a href="https://www.transformaiton.net/tools/tnet-ai-recruiter">Transform<b>ai</b>ton</a>. No API key. No account with us.</p>
 
-> **Test version 0.11.0.** Everything below works in Practice. Real sites and real mail still need testing.
+> **Test version 0.11.1.** Everything below works in Practice. Real sites and real mail still need testing.
 
 ![Your list for today: the best jobs, each with a score](docs/img/list.png)
 

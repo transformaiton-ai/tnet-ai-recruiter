@@ -266,7 +266,7 @@ handle('file:photoResume', async id => {
 handle('chrome:test', () => job('chrome test', async () => {
   const save = x => { settings.setInternal(store, 'probes', { ...settings.internal(store, 'probes'), chrome: { at: new Date().toISOString(), ...x } }); push(); return x; };
   if (!chromeWorks()) throw new Error('Working in your own Chrome needs the Claude plan. With another plan, Alo uses his own window.');
-  try { const list = await bridge.browsers(); for (const d of [live, pretend]) d?.autopilot.tryAgain(); kick(); return save({ ok: true, list }); } catch (e) { save({ ok: false, error: e.message, list: [] }); throw e; } finally { bridge.end().catch(() => {}); }
+  try { const list = await bridge.browsers(); for (const d of [live, pretend]) d?.autopilot.tryAgain(); kick(); return save({ ok: true, list }); } catch (e) { save({ ok: false, error: e.message, list: e.list || [] }); throw e; } finally { bridge.end().catch(() => {}); }
 }));
 handle('chrome:again', () => { for (const d of [live, pretend]) d?.autopilot.tryAgain(); push(); kick(); return true; });
 // A new plan starts with its full number. The next month's code of the same plan keeps the user's own number.

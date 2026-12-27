@@ -32,6 +32,15 @@ test('switched-off and locked sites are never contacted', async t => {
   assert.ok(asked.length && asked.every(u => u.startsWith('https://api.lever.co/'))); assert.equal(r.found > 0, true);
 });
 
+test('when Chrome cannot be reached, it is said once and no job site gets the blame', async t => {
+  const store = tempStore(t); sources.seed(store); samProfile(store); const asked = [], on = ['linkedin', 'indeed', 'dice', 'monster']; for (const s of sources.list(store)) if (s.enabled_search) sources.setEnabled(store, s.id, 'search', false);
+  for (const id of on) { if (['linkedin', 'indeed'].includes(id)) sources.acceptGate(store, id); sources.setEnabled(store, id, 'search', true); }
+  const go = searchBoard => hunt.hunt({ store, brain: fakeBrain({ job_score: read }), settings: () => pay, request: async () => { throw new Error('not here'); }, searchBoard }), warned = () => sources.list(store).filter(s => s.last_warning).map(s => s.id);
+  const r = await go(async s => { asked.push(s.id); if (s.id === 'indeed') return []; throw Object.assign(new Error('I can’t reach your Chrome. Check that you are signed in.'), { kind: 'chrome' }); });
+  assert.deepEqual(asked, ['linkedin', 'indeed'], 'Indeed has its own window; the others are not tried again and again'); assert.equal(r.failures.length, 1); assert.match(r.failures[0], /in your Chrome/); assert.deepEqual(warned(), []);
+  await go(async s => { throw new Error(s.id === 'dice' ? 'Sign in first' : 'nothing found'); }); assert.deepEqual(warned(), ['dice'], 'what a site itself says still counts');
+});
+
 test('the same opening is recognised across sites, and different levels are not merged', t => {
   const store = tempStore(t); sources.seed(store); const add = (x, src) => hunt.upsert(store, A.normalize({ title: 'Senior QA Engineer', company: 'Acme, Inc.', location: 'Remote', url: 'https://a.example/1', description: 'x', ...x }), src);
   const a = add({}, 'dice'); assert.equal(a.added, true); const b = add({ company: 'Acme', location: 'United States · Remote', url: 'https://boards.greenhouse.io/acme/jobs/5' }, 'greenhouse'); assert.equal(b.id, a.id);

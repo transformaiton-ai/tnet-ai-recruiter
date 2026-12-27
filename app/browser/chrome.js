@@ -14,7 +14,7 @@ const TOOLS = ['tabs_context_mcp', 'tabs_create_mcp', 'tabs_close_mcp', 'navigat
 const IDLE = 60000, HELD = 45 * 60000; // a run ends when nothing happens, later while forms are open
 const STEPS = 90, MOST = 240; // a new run starts for the next application after so many steps, at the latest after MOST: then forms that still wait are opened again when their turn comes
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const PROMPT = `You connect a desktop app with the user's own Chrome. The user runs this app, TNet AI Recruiter, on this computer to fill in their own job applications. The app works out every step. You make the tool calls, one at a time.
+const PROMPT = first => `You connect a desktop app with the user's own Chrome. The user runs this app, TNet AI Recruiter, on this computer to fill in their own job applications. The app works out every step. You make the tool calls, one at a time.
 
 How it works, so nothing here surprises you:
 - Before a call runs, the app's hook on this computer puts the real input in: the address, the tab, the script. What you send is only a placeholder, so send exactly the short form below. It is meant to look the same every time.
@@ -32,11 +32,15 @@ The calls, always with these placeholders:
 - list_connected_browsers: {}
 - select_browser: {"deviceId":"NEXT"}
 
-Start with tabs_context_mcp. Then always call the tool that the last line names. Write no text between calls. When the line says ALL DONE, answer DONE and stop.`;
+Start with ${first}. Then always call the tool that the last line names. Write no text between calls. When the line says ALL DONE, answer DONE and stop.`;
 
 const textOf = r => (Array.isArray(r) ? r : [r]).map(x => (typeof x === 'string' ? x : x?.type === 'text' ? x.text : '')).filter(Boolean);
 const NOT_THERE = 'I can’t reach your Chrome. Open Chrome, check that the Claude extension is on and signed in, then try again.';
 const notThere = () => Object.assign(new Error(NOT_THERE), { kind: 'chrome' });
+// Someone with Claude in Chrome on two computers has two browsers on one account. Alo uses the one the user picked, never a guess.
+const MANY = /multiple (chrome )?browsers|more than one (chrome|browser)|none has been selected|select_browser|which browser/i, TABS = /tabId|tabGroupId|Available tabs/i;
+const PICK = 'More than one Chrome is connected to your Claude account. In Settings, under Where Alo applies, press Test my Chrome and choose the one Alo may use.';
+const PICKED_GONE = 'The Chrome you chose for Alo is not connected. Open it, or choose another one in Settings, under Where Alo applies.';
 // Why a run is over. When Claude simply stopped, a new run can go on right away: "again".
 const reason = run => (run.error && run.error.kind !== 'turns' ? (['limit', 'auth', 'missing'].includes(run.error.kind) ? run.error : notThere()) : Object.assign(notThere(), { again: true }));
 
@@ -61,7 +65,7 @@ class Bridge {
     if (!this.live || this.live.over) await this.start();
     return this.put(this.live, tool, input, timeoutMs, what);
   }
-  put(run, tool, input, timeoutMs, what = WHAT[tool]) {
+  put(run, tool, input, timeoutMs = 60000, what = WHAT[tool]) {
     return new Promise((resolve, reject) => {
       if (run.over) return reject(reason(run)); clearTimeout(run.idle); run.steps++;
       const w = { tool, input, what, n: run.steps, done: false }; const timer = setTimeout(() => w.fail(new Error('Chrome did not answer in time.')), timeoutMs);
@@ -69,20 +73,28 @@ class Bridge {
       w.ok = finish(resolve); w.fail = finish(reject); run.want = w; const wake = run.waiting; run.waiting = null; wake?.();
     });
   }
-  async start() {
+  // "look": only see which browsers there are; browsers() goes on from there.
+  async start(look = false) {
     const key = randomBytes(16).toString('hex'), name = 'tnet-recruiter-' + randomBytes(8).toString('hex'), pipe = process.platform === 'win32' ? '\\\\.\\pipe\\' + name : path.join(os.tmpdir(), name + '.sock');
     const run = { want: null, waiting: null, over: false, steps: 0, tabs: 0, idle: null, free: [], known: new Set() }; const cwd = path.join(this.dir, 'agent', 'chrome'); fs.mkdirSync(cwd, { recursive: true });
     run.server = net.createServer(s => { let raw = ''; s.setEncoding('utf8'); s.on('error', () => {}); s.on('data', d => { raw += d; const at = raw.indexOf('\n'); if (at < 0) return; let m; try { m = JSON.parse(raw.slice(0, at)); } catch { return s.destroy(); } if (m.key !== key) return s.destroy(); this.hook(run, m).then(r => s.end(r ? JSON.stringify(r) : ''), () => s.end()); }); });
     await new Promise((ok, no) => { run.server.once('error', no); run.server.listen(pipe, ok); });
     const hook = [{ matcher: '.*', hooks: [{ type: 'command', command: process.execPath, args: [CARRIER, pipe, key], timeout: 3600 }] }];
     this.live = run;
-    run.job = this.runAgent({ chrome: true, kind: 'chrome', prompt: PROMPT, model: this.model, effort: 'low', maxTurns: MOST + 160, timeoutMs: 3 * 3600e3, cwd, meter: this.meter, allowedTools: TOOLS.map(t => T + t), settings: { hooks: { PreToolUse: hook, PostToolUse: hook, PostToolUseFailure: hook, Stop: hook } },
+    run.job = this.runAgent({ chrome: true, kind: 'chrome', prompt: PROMPT(look ? 'list_connected_browsers' : this.deviceId() ? 'select_browser' : 'tabs_context_mcp'), model: this.model, effort: 'low', maxTurns: MOST + 160, timeoutMs: 3 * 3600e3, cwd, meter: this.meter, allowedTools: TOOLS.map(t => T + t), settings: { hooks: { PreToolUse: hook, PostToolUse: hook, PostToolUseFailure: hook, Stop: hook } },
       onEvent: j => { if (j.type === 'assistant') for (const c of j.message.content) if (c.type === 'text' && c.text) run.said = c.text.slice(0, 300); if (j.type === 'result') run.result = `${j.subtype} after ${j.num_turns} turns`; } });
     run.ended = run.job.then(() => {}, e => { run.error = e; }).then(() => { run.over = true; if (!run.closing) console.error('chrome run ended early:', run.result || '', run.error?.message || '', run.said || ''); clearTimeout(run.idle); run.server.close(); run.want?.fail(reason(run)); const wake = run.waiting; run.waiting = null; wake?.(); if (this.live === run) this.live = null; });
-    const first = textOf(await this.put(run, 'tabs_context_mcp', { createIfEmpty: true }, 60000)).join(' ');
-    if (/multiple|more than one|select_browser|which browser/i.test(first) && this.deviceId()) { await this.put(run, 'select_browser', { deviceId: this.deviceId() }, 30000); await this.put(run, 'tabs_context_mcp', { createIfEmpty: true }, 30000); }
-    else if (!/tabId|tabGroupId|Available tabs/i.test(first)) { await this.end(run); throw notThere(); }
-    const empty = first.match(/"tabId":(\d+),"title":"[^"]*","url":"chrome:\/\/newtab/)?.[1]; if (empty) run.free.push(Number(empty)); for (const id of ids([first])) run.known.add(id);
+    if (!look) await this.reach(run);
+  }
+  // Gets to the tabs of the right Chrome. When that fails the run is over, so the next try starts clean.
+  async reach(run) {
+    const id = this.deviceId(), stop = async e => { await this.end(run); throw e; }, chrome = text => Object.assign(new Error(text), { kind: 'chrome' });
+    // The extension answers some of this as a result and some as an error. Both are read the same way.
+    const ask = async (tool, input) => { try { return [true, textOf(await this.put(run, tool, input)).join(' ')]; } catch (e) { return e.kind ? stop(e) : [false, e.message]; } };
+    if (id && !(await ask('select_browser', { deviceId: id }))[0]) return stop(chrome(PICKED_GONE));
+    const [ok, first] = await ask('tabs_context_mcp', { createIfEmpty: true });
+    if (!ok || !TABS.test(first)) return stop(MANY.test(first) ? chrome(id ? PICKED_GONE : PICK) : notThere());
+    const empty = first.match(/"tabId":(\d+),"title":"[^"]*","url":"chrome:\/\/newtab/)?.[1]; if (empty) run.free.push(Number(empty)); for (const x of ids([first])) run.known.add(x); run.reached = true;
   }
   next(run) { return run.want || run.over || run.closing ? Promise.resolve() : new Promise(r => { run.waiting = r; }); }
   async hook(run, m) {
@@ -105,8 +117,17 @@ class Bridge {
     await Promise.race([run.ended, wait(6000)]); if (!run.over) run.job.stop?.();
   }
   stop() { const run = this.live; this.live = null; if (run) { run.closing = true; run.job?.stop?.(); } }
-  // Which browsers the extension reports, for "Test my Chrome".
-  async browsers() { const t = textOf(await this.step('list_connected_browsers', {})).join(' '), a = t.indexOf('['), b = t.lastIndexOf(']'); try { return JSON.parse(t.slice(a, b + 1)).map(x => ({ id: String(x.deviceId), name: String(x.name || 'Chrome').slice(0, 60), here: !!(x.onThisComputer ?? x.isLocal) })); } catch { return []; } }
+  // For "Test my Chrome": which browsers are connected, and whether Alo gets to the tabs of the right one.
+  // If not, the list comes along with the error, so the user can choose.
+  browsers() {
+    const p = this.queue.then(async () => {
+      if (!this.live || this.live.over) await this.start(true); const run = this.live; let list = [];
+      try { const t = textOf(await this.put(run, 'list_connected_browsers', {})).join(' '), a = t.indexOf('['); list = JSON.parse(t.slice(a, t.indexOf(']', a) + 1)).map(x => ({ id: String(x.deviceId), name: String(x.name || 'Chrome').slice(0, 60), here: x.onThisComputer === true, since: Number(x.connectedAt) || 0 })); } catch (e) { if (e.kind) { await this.end(run); throw e; } } // no list: the tabs tell
+      if (!run.reached) try { await this.reach(run); } catch (e) { throw Object.assign(e, { list }); }
+      return list;
+    });
+    this.queue = p.catch(() => {}); return p;
+  }
 }
 
 // Chrome lets go of a tab for a moment, for example when a password manager puts its own box into the page.
@@ -187,4 +208,4 @@ class ChromeHands {
   // The tab is used again for the next application, and closed when the work is over.
   close() { if (this.gone) return; const here = this.alive; this.gone = true; if (here && this.run) { this.run.tabs--; if (this.tab) this.bridge.giveTab(this.tab); } }
 }
-module.exports = { Bridge, ChromeHands, NOT_THERE, textOf, unpack };
+module.exports = { Bridge, ChromeHands, NOT_THERE, PICK, PICKED_GONE, textOf, unpack };

@@ -63,6 +63,7 @@ Read this file before every change. A choice written here wins over the default 
 | Work permission, sponsorship and equal-opportunity answers are only suggested, and confirmed by the user on every form, unless the user turned on "Use my saved answers" (off at first) | `app/qa/library.js`, `app/apply/fields.js`, `app/apply/engine.js` |
 | Nothing is sent without a yes: Submit pressed by the user, the job approved on the daily list, or auto mode on and set to send by itself. With auto mode off, a prepared job waits, whatever the setting says | `app/apply/engine.js`, `app/apply/daily.js` |
 | Claude in Chrome can only make the call the app prepared, and never sees what a page says | `app/browser/chrome.js`, `app/agent/carrier.js` |
+| When several Chromes are connected to the user's Claude account, Alo uses only the one the user chose, never a guess | `reach` in `app/browser/chrome.js` |
 | After Submit was pressed, an application never goes back in line by itself. If it is unclear whether it went through, the user is asked to look | `submit` in `app/apply/engine.js` |
 | A button in the user's Chrome is pressed once per press, also when Chrome's answer got lost | `once` in `app/browser/page.js` |
 | Not more applications in 24 hours than the plan allows | `app/plans.js`, `app/apply/allowance.js`, `app/apply/engine.js` |

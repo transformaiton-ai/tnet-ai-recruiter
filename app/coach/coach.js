@@ -15,11 +15,14 @@ const plans = require('../plans');
 class Coach {
   constructor(ctx) { this.ctx = ctx; this.live = null; }
   // The live coach comes with a paid plan (Royal, 2026-12-25). Notes and everything before the interview are free.
-  check({ mode = 'notes' } = {}) { if (mode === 'coach' && !plans.current(this.ctx.live || this.ctx.store).coach) throw plans.needsPlan('The live coach comes with a paid plan. Notes, prep packs and practice interviews are free.', 'coach'); }
-  start({ interviewId = null, mode = 'notes', told = false, allowed = false } = {}) {
-    if (this.live) throw new Error('A session is already running.'); this.check({ mode });
-    if (!['notes', 'coach'].includes(mode)) throw new Error('Unknown mode.');
+  // Asked twice: before the speech engine starts, so the answer comes at once, and again by start().
+  check({ mode = 'notes', told = false, allowed = false } = {}) {
+    if (mode === 'coach' && !plans.current(this.ctx.live || this.ctx.store).coach) throw plans.needsPlan('The live coach comes with a paid plan. Notes, prep packs and practice interviews are free.', 'coach');
     if (mode === 'coach' && !(told === true && allowed === true)) throw new Error('The coach needs both confirmations: the interviewer agreed to the recording, and the employer allows AI tools. Without them, use Notes mode.');
+  }
+  start({ interviewId = null, mode = 'notes', told = false, allowed = false } = {}) {
+    if (this.live) throw new Error('A session is already running.'); this.check({ mode, told, allowed });
+    if (!['notes', 'coach'].includes(mode)) throw new Error('Unknown mode.');
     const { store } = this.ctx; let i = interviewId ? store.get('SELECT * FROM interview WHERE id=?', interviewId) : null;
     if (!i) { const id = uid('int'); store.run("INSERT INTO interview (id,company,role,round,status,starts_at,ends_at,interviewers) VALUES (?,?,?,?,?,?,?,'[]')", id, 'Unplanned interview', 'the role', '', 'live', now(), now()); i = store.get('SELECT * FROM interview WHERE id=?', id); }
     store.run('UPDATE interview SET coach_mode=?, consent_confirmed_at=? WHERE id=?', mode, mode === 'coach' ? now() : null, i.id);

@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const net = require('node:net');
-const { Bridge, ChromeHands, unpack } = require('../app/browser/chrome');
+const { Bridge, ChromeHands, PICK, PICKED_GONE, unpack } = require('../app/browser/chrome');
 const { Autopilot } = require('../app/apply/autopilot');
 const { tempDir, tempStore } = require('./helpers');
 
@@ -40,6 +40,40 @@ test('steps run in Chrome one after the other, and Claude never sees what a page
 test('an application that waits keeps its tab, and the next one gets its own', async t => {
   const f = fakeClaude({ page: () => ({ v: packed }) }), bridge = new Bridge({ dir: tempDir(t), runAgent: f.runAgent }), a = new ChromeHands({ bridge, practice: true }), b = new ChromeHands({ bridge, practice: true });
   await a.open('http://127.0.0.1:1/a'); await b.open('http://127.0.0.1:1/b'); assert.deepEqual([a.tab, b.tab], [7, 8]); assert.equal((await b.read()).flags.password, true); assert.equal((await b.read()).flags.captcha, false); b.close(); const c = new ChromeHands({ bridge, practice: true }); await c.open('http://127.0.0.1:1/c'); assert.equal(c.tab, 8); a.close(); c.close(); await bridge.end(); assert.deepEqual([...f.log.open], []);
+});
+// Two browsers on one Claude account. The extension's answer comes as an error, as it did on 2026-12-26.
+function twoChromes({ here = false, connected = ['one', 'two'] } = {}) {
+  const log = { calls: [], runs: 0 }, many = 'Multiple Chrome browsers are connected to this account and none has been selected for this session. Before any browser action, you MUST call the AskUserQuestion tool with a question listing EVERY connected browser as a separate option.';
+  const runAgent = o => {
+    log.runs++; let stop = false, picked = here ? 'one' : ''; const [, pipe, key] = o.settings.hooks.PreToolUse[0].hooks[0].args, hook = m => new Promise((ok, no) => { let b = ''; const s = net.connect(pipe); s.on('connect', () => s.write(JSON.stringify({ key, ...m }) + '\n')); s.on('data', d => { b += d; }); s.on('end', () => ok(b ? JSON.parse(b) : null)); s.on('error', no); });
+    const chrome = (tool, i) => {
+      log.calls.push(tool + (i.deviceId ? ':' + i.deviceId : ''));
+      if (tool === 'list_connected_browsers') return { result: [{ type: 'text', text: JSON.stringify(connected.map((id, n) => ({ deviceId: id, name: 'Browser ' + (n + 1), isLocal: true, ...(here && !n ? { onThisComputer: true } : {}), connectedAt: 1000 }))) }, { type: 'text', text: 'Ask the user [which one].' }] };
+      if (tool === 'select_browser') { if (!connected.includes(i.deviceId)) return { error: 'No such browser.' }; picked = i.deviceId; return { result: [{ type: 'text', text: 'Selected.' }] }; }
+      if (tool === 'tabs_context_mcp') return picked ? { result: [{ type: 'text', text: '{"availableTabs":[{"tabId":7,"title":"New Tab","url":"chrome://newtab/"}],"tabGroupId":1}' }] } : { error: many }; return { result: [{ type: 'text', text: 'Navigated' }] };
+    };
+    const job = (async () => {
+      let next = o.prompt.match(/Start with (\w+)\./)[1];
+      while (!stop) {
+        const pre = (await hook({ event: 'PreToolUse', tool: T + next }))?.hookSpecificOutput; if (!pre) break; let told;
+        if (pre.permissionDecision === 'deny') told = pre.permissionDecisionReason; else { const r = chrome(next, pre.updatedInput), post = (await hook({ event: r.error ? 'PostToolUseFailure' : 'PostToolUse', tool: T + next, ...r })).hookSpecificOutput; told = post.additionalContext || post.updatedMCPToolOutput[0].text; }
+        if (/ALL DONE/.test(told)) { if (!(await hook({ event: 'Stop' }))) break; continue; } next = told.match(/call (\w+), to/)[1];
+      }
+      return { text: 'DONE' };
+    })().catch(e => { if (!stop) throw e; }); job.stop = () => { stop = true; }; return job;
+  };
+  return { runAgent, log };
+}
+test('with two Chromes connected the user chooses, and Alo only uses that one', async t => {
+  let mine = ''; const f = twoChromes(), bridge = new Bridge({ dir: tempDir(t), runAgent: f.runAgent, deviceId: () => mine }), open = async () => { const h = new ChromeHands({ bridge, practice: true }); await h.open('http://127.0.0.1:1/x'); h.close(); await bridge.end(); };
+  await assert.rejects(open(), e => e.kind === 'chrome' && !e.again && e.message === PICK); assert.equal(bridge.live, null, 'the failed run is over'); assert.ok(!f.log.calls.some(c => /navigate|select/.test(c)), 'it never guesses');
+  await assert.rejects(bridge.browsers(), e => e.message === PICK && e.list.map(x => x.id).join() === 'one,two' && e.list.every(x => !x.here && x.since === 1000)); // the list is there to choose from
+  mine = 'two'; f.log.calls.length = 0; await open(); assert.deepEqual(f.log.calls.slice(0, 3), ['select_browser:two', 'tabs_context_mcp', 'navigate']);
+  assert.equal((await bridge.browsers()).length, 2); await bridge.end();
+  mine = 'three'; f.log.calls.length = 0; await assert.rejects(open(), e => e.kind === 'chrome' && e.message === PICKED_GONE); assert.ok(!f.log.calls.includes('navigate'), 'another Chrome is not used instead'); await assert.rejects(bridge.browsers(), e => e.message === PICKED_GONE && e.list.length === 2);
+});
+test('when one of the two is on this computer, nothing has to be chosen', async t => {
+  const f = twoChromes({ here: true }), bridge = new Bridge({ dir: tempDir(t), runAgent: f.runAgent }); assert.deepEqual((await bridge.browsers()).map(x => x.here), [true, false]); const h = new ChromeHands({ bridge, practice: true }); await h.open('http://127.0.0.1:1/x'); assert.equal(h.tab, 7); assert.equal(f.log.runs, 1); h.close(); await bridge.end();
 });
 test('without the extension the app says so in plain words', async t => { const f = fakeClaude({ dead: true }), bridge = new Bridge({ dir: tempDir(t), runAgent: f.runAgent }), h = new ChromeHands({ bridge }); await assert.rejects(h.open('https://jobs.example.com/1'), e => e.kind === 'chrome' && /can’t reach your Chrome/.test(e.message)); });
 test('only secure pages are opened, and a plan limit is passed on', async t => {
