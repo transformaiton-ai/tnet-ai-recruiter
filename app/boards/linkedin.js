@@ -133,11 +133,13 @@ ${data('CONFIRMED FACTS', short.text)}
 ${data('GOAL', p.prefs.dream_role || p.contact.headline || '')}
 ${data('WHAT IS WEAK', (s?.fixes || []).map(f => `${f.label}: ${f.fix}`).join('\n'), 1500)}
 ${data('THE PAGE NOW', mineNow.text, 14000)}`, TIPS);
-  const out = [], dropped = [], jobs = jobsOf(part(mineNow.view, 'Experience')); for (const x of r.tips) {
+  const out = [], dropped = [], jobs = jobsOf(part(mineNow.view, 'Experience')); // What the page says now comes from the page itself where it can.
+  const real = mineNow.view?.sections.length ? { headline: mineNow.view.headline, about: part(mineNow.view, 'About').join(' '), skills: skillsOf(part(mineNow.view, 'Skills')).join(', ') } : {};
+  for (const x of r.tips) {
     if (only && x.part !== only) continue; const good = x.sentences.map(z => ({ text: clean(z.text, 600), refs: z.refs.map(k => short.id(k)).filter(Boolean) })).filter(z => z.text && (x.part === 'other' || (x.part === 'skills' ? T.has(b.pad, z.text) || p.facts.some(f => norm(f.label) === norm(z.text)) : !G.check(z.text, z.refs, b, { loose: true }).length))); if (good.length < x.sentences.length) dropped.push(x.part);
     const text = good.map(z => z.text).join(x.part === 'skills' ? ', ' : x.part === 'experience' ? '\n' : ' ').slice(0, LIMIT[x.part]); if (!text) continue; if (x.part === 'headline' && good.length < x.sentences.length) continue;
     const job = x.part === 'experience' ? jobs.find(j => norm(j.title) === norm(x.title) && (!x.company || norm(j.company).includes(norm(x.company)) || norm(x.company).includes(norm(j.company)))) : null, spot = x.part === 'experience' ? JSON.stringify([clean(job?.title || x.title, 160), clean(job?.company || x.company, 160)].filter(Boolean)) : '';
-    out.push({ part: x.part, spot, current: clean(x.current, 600), better: text, why: clean(x.why, 300) });
+    out.push({ part: x.part, spot, current: clean(real[x.part] ?? x.current, 600), better: text, why: clean(x.why, 300) });
   }
   if (!out.length) throw new Error('No suggestion passed the truth check. Add more facts to your profile and try again.');
   store.tx(() => { store.run(`DELETE FROM linkedin_tip WHERE state IN ('new','dropped')${only ? ' AND part=?' : ''}`, ...(only ? [only] : [])); for (const t of out) store.run("INSERT INTO linkedin_tip (id,part,spot,current,better,why,state,at) VALUES (?,?,?,?,?,?,'new',?)", uid('tip'), t.part, t.spot, t.current, t.better, t.why, now()); }); ctx.changed?.(); return { made: out.length, dropped };
