@@ -82,7 +82,7 @@ const asText = v => [v.name, v.headline, v.place, ...v.sections.flatMap(s => [''
 function keep(ctx, v, more) { const t = v.sections.length ? asText(v) : more.text; const p = { at: now(), from: more.from, url: more.url || '', shot: more.shot || '', text: long(t, 24000), view: v }; ctx.store.saveSetting('linkedinPage', p); ctx.changed?.(); return p; }
 // Opens the user's own page and keeps a copy of its words on this computer.
 async function scan(ctx) {
-  allowed(ctx); const h = await ctx.siteWindow('linkedin'); say(ctx, 'Opening your LinkedIn page', null);
+  allowed(ctx); ctx.siteFresh?.('linkedin'); const h = await ctx.siteWindow('linkedin'); say(ctx, 'Opening your LinkedIn page', null);
   try { const p = await look(ctx, h); if (p.text.length < 60) throw new Error('I found almost no text there. Is this your own page?'); say(ctx, 'Done. The copy is below.'); h.close(); return p.text.length; } catch (e) { say(ctx, e.message); throw e; } finally { stateOf(ctx.store).now = ''; ctx.changed?.(); }
 }
 function paste(ctx, text) {
@@ -199,6 +199,7 @@ async function put(ctx, t, h) {
 async function save(ctx, id = '') {
   allowed(ctx); const { store } = ctx, next = () => store.all("SELECT * FROM linkedin_tip WHERE state='approved' AND part<>'other' AND problem IS NULL").sort((a, b) => ORDER.indexOf(a.part) - ORDER.indexOf(b.part) || (a.at < b.at ? -1 : 1))[0]; let good = 0, bad = 0, h = null;
   if (id) { const t = row(store, id); if (t.state !== 'approved') throw new Error('Approve the text first.'); store.run('UPDATE linkedin_tip SET problem=NULL WHERE id=?', id); }
+  if (next()) ctx.siteFresh?.('linkedin');
   try {
     for (let t; (t = next());) {
       h = await ctx.siteWindow('linkedin'); say(ctx, `Starting with ${PARTS[t.part]}`, t.id);
