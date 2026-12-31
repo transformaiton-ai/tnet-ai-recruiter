@@ -38,9 +38,10 @@ const NOISE = /^(show (all|credential|project|more|\d).*|(…|\.\.\.)? ?(see )?m
 const DATES = /\b((19|20)\d\d)\b.{0,12}(-|–|—|\bto\b).{0,14}(\b(19|20)\d\d\b|present)/i, STINT = /\b\d+ (yrs?|mos?)\b/i;
 function split(text, who = '') {
   const tag = k => clean((text.match(new RegExp(`^@${k} (.*)$`, 'm')) || [])[1] || ''), lines = text.split('\n').map(l => clean(l, 3000)).filter(l => l && !/^@(url|name|photo|marks)( |$)/.test(l));
-  const name = tag('name') || lines.find(l => who && norm(l) === norm(who)) || '', from = Math.max(0, name ? lines.findIndex(l => norm(l) === norm(name)) : 0), sections = []; let intro = [], cur = null, skip = false;
+  // The user's own name first, then the page's title, then the first line, as the page starts with the name.
+  const name = lines.find(l => who && norm(l) === norm(who)) || tag('name') || (lines[0]?.length < 60 && !TITLE.has(lines[0].toLowerCase()) && /^(he|she|they)\/|^· ?(1st|you)|verif/i.test(lines[1] || '') ? lines[0] : ''), from = Math.max(0, name ? lines.findIndex(l => norm(l) === norm(name)) : 0), sections = []; let intro = [], cur = null, skip = false;
   for (const l of lines.slice(from)) { if (TITLE.has(l.toLowerCase())) { const t = TITLE.get(l.toLowerCase()); skip = !t; cur = null; if (t) { cur = sections.find(s => s.title === t); if (!cur) sections.push(cur = { title: t, lines: [] }); } continue; } if (skip) continue; if (cur) { if (!NOISE.test(l)) cur.lines.push(l); } else if (!sections.length) intro.push(l); }
-  const info = intro.findIndex(l => /^contact info$/i.test(l)), rest2 = intro.filter(l => !NOISE.test(l) && norm(l) !== norm(name)), before = info > 0 ? intro.slice(0, info).filter(l => !NOISE.test(l)).pop() : '', headline = rest2[0] === before && rest2.length < 2 ? '' : rest2[0] || '';
+  const info = intro.findIndex(l => /(^|· ?)contact info$/i.test(l)), beside = clean((intro[info] || '').replace(/ ?·? ?contact info$/i, '')), rest2 = intro.filter(l => !NOISE.test(l) && !/contact info$/i.test(l) && norm(l) !== norm(name)), before = beside || (info > 0) ? beside || intro.slice(0, info).filter(l => !NOISE.test(l)).pop() : '', headline = rest2[0] === before && rest2.length < 2 ? '' : rest2[0] || '';
   return { url: tag('url'), name, photo: tag('photo'), headline: clean(headline, 300), place: before && before !== headline ? before : rest2.slice(1).find(l => /^[^.|]{3,60}, [^.|]{3,60}$/.test(l)) || '', sections: sections.filter(s => s.lines.length) };
 }
 const part = (v, title) => v?.sections.find(s => s.title === title)?.lines || [];
@@ -71,13 +72,14 @@ async function look(ctx, h, { full = true } = {}) {
   const who = `${P.contact(ctx.store).first_name || ''} ${P.contact(ctx.store).last_name || ''}`.trim(), text = await words2(ctx, h, home(ctx)), v = split(text, who), url = v.url ? v.url.replace(/\/?$/, '/') : home(ctx);
   let shot = page(ctx.store)?.shot || ''; try { const fs = require('node:fs'), path = require('node:path'), dir = path.join(ctx.dir || ctx.store.dir, 'linkedin'), f = path.join(dir, 'page.jpg'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, await h.shot()); shot = f; } catch { /* the words are enough */ }
   if (full) for (const [title, path2, what] of [['Experience', 'details/experience/', 'jobs'], ['Skills', 'details/skills/', 'skills']]) {
-    if (!new RegExp(`show all \\d+ ${title === 'Skills' ? 'skills' : 'experiences'}`, 'i').test(text)) continue; say(ctx, `Reading all your ${what}`); await rest(ctx, 1200);
-    try { const all = part(split(await words2(ctx, h, url + path2), who), title), s = v.sections.find(x => x.title === title); if (s && all.length >= s.lines.length) s.lines = all; } catch (e) { if (!h.alive) throw e; }
+    // The main page shows only some of them, or none when LinkedIn loads that part late.
+    const old = part(v, title), short = title === 'Skills' ? !skillsOf(old).length : !jobsOf(old).length; if (!short && !new RegExp(`show all \\d+ ${title === 'Skills' ? 'skills' : 'experiences'}`, 'i').test(text)) continue; say(ctx, `Reading all your ${what}`); await rest(ctx, 1200);
+    try { const all = part(split(await words2(ctx, h, url + path2), who), title), s = v.sections.find(x => x.title === title); if (!s && all.length) v.sections.push({ title, lines: all }); else if (s && all.length >= s.lines.length) s.lines = all; } catch (e) { if (!h.alive) throw e; }
   }
   return keep(ctx, v, { from: 'your page', shot, url, text });
 }
 const asText = v => [v.name, v.headline, v.place, ...v.sections.flatMap(s => ['', s.title, ...s.lines])].join('\n');
-function keep(ctx, v, more) { const t = v.sections.length || v.headline ? asText(v) : more.text; const p = { at: now(), from: more.from, url: more.url || '', shot: more.shot || '', text: long(t, 24000), view: v }; ctx.store.saveSetting('linkedinPage', p); ctx.changed?.(); return p; }
+function keep(ctx, v, more) { const t = v.sections.length ? asText(v) : more.text; const p = { at: now(), from: more.from, url: more.url || '', shot: more.shot || '', text: long(t, 24000), view: v }; ctx.store.saveSetting('linkedinPage', p); ctx.changed?.(); return p; }
 // Opens the user's own page and keeps a copy of its words on this computer.
 async function scan(ctx) {
   allowed(ctx); const h = await ctx.siteWindow('linkedin'); say(ctx, 'Opening your LinkedIn page', null);

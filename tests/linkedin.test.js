@@ -17,6 +17,15 @@ test('a LinkedIn page is taken apart the way a person reads it', () => {
   assert.equal(li.address('linkedin.com/in/sam-rivera/?x=1'), 'https://www.linkedin.com/in/sam-rivera'); assert.equal(li.address('sam-rivera'), 'https://www.linkedin.com/in/sam-rivera'); assert.throws(() => li.address('https://example.com/sam'), /address of a LinkedIn page/);
 });
 
+test('the page is also understood when LinkedIn draws it a little differently', () => {
+  const v = li.split(['@marks ', '@url https://www.linkedin.com/in/x/', '@name ', '@photo yes', 'Royal Example', 'They/Them', 'Founder | Builder', 'Irvine, California, United States · Contact info', '500+ connections', 'Open to', 'Enhance profile', 'Resources', 'Suggested for you', 'Private to you', 'Show all 6', 'Activity', 'A post', '… more', 'About', 'I build things.'].join('\n'), 'Someone Else');
+  assert.deepEqual([v.name, v.headline, v.place], ['Royal Example', 'Founder | Builder', 'Irvine, California, United States']); assert.deepEqual(v.sections, [{ title: 'About', lines: ['I build things.'] }]);
+});
+test('jobs that LinkedIn loads late are read from their own page', async t => {
+  const store = tempStore(t); samProfile(store); const h = tab(), whole = h.call, bare = PAGE.replace(/\nExperience\n[^]*?(?=\nEducation)/, ''); assert.ok(!/Brightpay · /.test(bare)); h.call = async (n, ...a) => (n === 'member' ? (/details\/experience/.test(h.did.at(-1)) ? PAGE.slice(PAGE.indexOf('Experience\n'), PAGE.indexOf('\nEducation')) : bare) : whole(n, ...a));
+  await li.scan({ store, fast: true, practice: true, dir: store.dir, linkedinPage: () => 'http://127.0.0.1:1/in/me/', siteWindow: async () => h }); assert.deepEqual(li.view(store).page.view.jobs.map(j => j.company), ['Brightpay', 'Carewell Health', 'Carewell Health']);
+});
+
 const tip = (part, text, refs, more = {}) => ({ part, title: '', company: '', current: 'QA', sentences: text.map(x => ({ text: x, refs })), why: 'Recruiters search for it.', ...more });
 const refOf = (prompt, re) => prompt.split('\n').find(l => re.test(l) && /\[\w+\]/.test(l)).match(/\[(\w+)\]/)[1];
 test('LinkedIn suggestions say only confirmed things, and LinkedIn stays closed until the warning is accepted', async t => {
