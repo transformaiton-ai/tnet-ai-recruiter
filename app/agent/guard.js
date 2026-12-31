@@ -7,12 +7,14 @@ const flat = s => String(s ?? '').replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<
 const strings = (v, key = '') => (v == null ? [] : typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => strings(x, Array.isArray(v) ? key : k)) : [[key, String(v)]]);
 const MAILS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 
-// task: { read: [tool names], write: [tool names], body, subject, to: [addresses], times: [ISO], title }
+// task: { read: [tool names], write: [tool names], body, subject, to: [addresses], times: [ISO], title,
+//         ids: [the only emails it may move], once: true (one sending call, never a second) }
 function judge(task, name, input) {
   if (name === 'ToolSearch') return '';
   if ((task.read || []).includes(name)) return '';
   if (!(task.write || []).includes(name)) return 'This job may not use that tool.';
   const all = strings(input), text = all.map(([, v]) => v);
+  if (task.ids) return all.length && all.every(([k, v]) => task.ids.includes(v) || (!/id/i.test(k) && v.length < 20)) && text.some(v => task.ids.includes(v)) ? '' : 'Only the emails the user chose may be moved.';
   if (task.body && !text.some(v => flat(v) === flat(task.body))) return 'The text differs from the one the user approved. Use it word for word.';
   if (task.subject && all.some(([k, v]) => /subject/i.test(k) && flat(v) !== flat(task.subject))) return 'The subject differs from the approved one.';
   if (task.body && text.some(v => v.length > 400 && flat(v) !== flat(task.body))) return 'There is more text than the user approved.';
@@ -27,7 +29,11 @@ function judge(task, name, input) {
 function main() {
   let raw = ''; process.stdin.on('data', d => { raw += d; }).on('end', () => {
     let why = 'The guard could not read this call.';
-    try { const call = JSON.parse(raw), task = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')); why = judge(task, call.tool_name, call.tool_input); } catch {}
+    try {
+      const call = JSON.parse(raw), file = process.argv[2], task = JSON.parse(fs.readFileSync(file, 'utf8')); why = judge(task, call.tool_name, call.tool_input);
+      // The app sees by this mark that a sending call really went out, so nothing is ever sent twice.
+      if (!why && (task.write || []).includes(call.tool_name)) try { fs.writeFileSync(file + '.out', '', { flag: 'wx' }); } catch { if (task.once) why = 'It was sent once already. Stop and report what you know.'; }
+    } catch { why = 'The guard could not read this call.'; }
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: why ? 'deny' : 'allow', ...(why ? { permissionDecisionReason: why } : {}) } }));
   });
 }

@@ -110,3 +110,13 @@ test('a long list changes to a fresh run in time, also while one form still wait
   const g = fakeClaude({ page: () => ({ v: packed }) }), real = g.runAgent, two = new Bridge({ dir: tempDir(t), runAgent: o => { const j = real(o); const p = j.then(() => { throw Object.assign(new Error('The job took more steps than allowed, so I stopped it.'), { kind: 'turns' }); }); p.stop = j.stop; return p; } });
   await two.ready(); const run = two.live; run.closing = true; run.waiting?.(); await run.ended; await assert.rejects(two.step('navigate', {}, { run }), e => e.again === true && e.kind === 'chrome', 'too many steps is no alarm');
 });
+test('a tab that is done is closed soon, and one that waits only when the user has not touched it', async t => {
+  let touched = 0; const f = fakeClaude({ page: code => (/^\(window\.__tnetTouched/.test(code) ? `${touched}` : { v: packed }) }), bridge = new Bridge({ dir: tempDir(t), runAgent: f.runAgent }); bridge.spare = 60; const make = () => new ChromeHands({ bridge, practice: true }), told = []; t.after(() => bridge.stop());
+  const first = make(), a = make(), b = make(); first.onStep = x => told.push(x); let gone = 0; b.onClosed(() => { gone++; }); b.onClosed(() => { gone++; }); await first.open('http://127.0.0.1:1/x'); await a.open('http://127.0.0.1:1/a'); await b.open('http://127.0.0.1:1/b'); assert.match(told[0], /^Open the page on/); assert.deepEqual([a.tab, b.tab], [8, 9]);
+  b.close(); assert.equal(gone, 2); await new Promise(r => setTimeout(r, 500)); assert.ok(!f.log.open.has(9), 'closed by itself'); assert.ok(f.log.open.has(8), 'the waiting one stays'); touched = 1; await bridge.end(); assert.ok(f.log.open.has(8), 'the user is at work there'); assert.equal(a.alive, false);
+  touched = 0; const c = make(); await c.open('http://127.0.0.1:1/c'); const d = make(); await d.open('http://127.0.0.1:1/d'); const tab = d.tab; await bridge.end(); assert.ok(!f.log.open.has(tab), 'nobody worked there, so it is closed');
+});
+test('a run that wants to stop too early is reminded four times, then let go', async t => {
+  const f = fakeClaude({ page: () => ({ v: packed }) }), bridge = new Bridge({ dir: tempDir(t), runAgent: f.runAgent }); await bridge.ready(); const run = bridge.live; run.want = { tool: 'navigate', what: 'open the page', sent: false, no() {}, ok() {} }; run.nudged = 0;
+  const said = []; for (let i = 0; i < 5; i++) said.push((await bridge.hook(run, { event: 'Stop' }))?.decision || 'let go'); assert.deepEqual(said, ['block', 'block', 'block', 'block', 'let go']); run.want = null; await bridge.end();
+});

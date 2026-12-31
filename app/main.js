@@ -23,6 +23,7 @@ const allowance = require('./apply/allowance');
 const api = require('./api');
 const connect = require('./mail/connect');
 const inbox = require('./mail/inbox');
+const mailQueue = require('./mail/queue');
 const Cal = require('./calendar/interviews');
 const qa = require('./qa/library');
 const questions = require('./qa/questions');
@@ -65,7 +66,7 @@ function state() {
   const d = desk(), one = (sql, ...a) => d.store.get(sql, ...a).n;
   return { version: VERSION, platform: process.platform, settings: cfg(), plans: planStatus(), planTiers: settings.PLAN_TIERS, efforts: ai.EFFORTS, installedWith: settings.internal(store, 'installedWith'),
     usage: usage.summary(store), probes: settings.internal(store, 'probes'), chat: settings.internal(store, 'chat'), speech: whisper.status(), name: P.contact(d.store).first_name || '',
-    badges: { applications: one("SELECT COUNT(*) n FROM application WHERE state IN ('needs_you','needs_answer','ready')"), inbox: one("SELECT COUNT(*) n FROM draft WHERE state='pending'"), answers: questions.open(d.store).length, profile: P.counts(d.store).waiting },
+    badges: { monitor: one("SELECT COUNT(*) n FROM application WHERE state IN ('needs_you','ready')"), inbox: inbox.todo(d.store), answers: questions.open(d.store).length, profile: P.counts(d.store).waiting },
     status: api.status(d), tier: tier(d), chrome: { can: chromeWorks(), on: inChrome(), test: settings.internal(store, 'probes').chrome || null, held: d.autopilot.holdUntil > Date.now() ? d.autopilot.held : '' }, importing: d.progress.import || null, limit: Date.parse(d.store.setting('limitUntil', '')) > Date.now(), practiceUrl: practice.url, dataDir: store.dir, autostartLabel: tnet.autostartLabel, working: [...working] };
 }
 
@@ -141,16 +142,18 @@ function notify(d, kind, x) {
   if (cfg().dnd && d.autopilot.batch && ['question', 'needs_you', 'sign_in', 'ready', 'submitted'].includes(kind)) { refreshTray(); return push(); }
   if (kind === 'batch_done') {
     const n = (c, one, many = one + 's') => (c ? `${c} ${c === 1 ? one : many}` : ''), list = [n(x.sent, 'application') && n(x.sent, 'application') + ' sent', n(x.ready, 'form') && n(x.ready, 'form') + ' ready for you to submit', n(x.signIn, 'site') && n(x.signIn, 'site needs', 'sites need') + ' you to sign in', n(x.you, 'form') && n(x.you, 'form needs', 'forms need') + ' a step from you', n(x.failed, 'application') && n(x.failed, 'application') + ' did not work'].filter(Boolean).join(', ');
-    say(up(`${hi}I’m through your list. ${list ? list + '.' : ''} ${x.questions ? 'Now I have the questions I saved up.' : ''}`)); note('Your list is done', (list || 'Nothing was sent.') + (x.questions ? ` ${n(questions.open(d.store).length, 'question')} for you.` : ''), () => open('applications')); if (x.questions) ask(); afterList(d);
+    say(up(`${hi}I’m through your list. ${list ? list + '.' : ''} ${x.questions ? 'Now I have the questions I saved up.' : ''}`)); note('Your list is done', (list || 'Nothing was sent.') + (x.questions ? ` ${n(questions.open(d.store).length, 'question')} for you.` : ''), () => open(x.ready || x.you || x.signIn ? 'monitor' : 'applications')); if (x.questions) ask(); afterList(d);
   }
-  if (kind === 'sign_in') { say(up(`${hi}please sign in to a job site.`)); alarm(); note('Please sign in', x.text, () => open('application', x.id)); }
+  if (kind === 'sign_in') { say(up(`${hi}please sign in to a job site.`)); alarm(); note('Please sign in', x.text, () => open('monitor', x.id)); }
   if (kind === 'held') { say(up(`${hi}${x.chrome ? 'I can’t reach your Chrome.' : 'I can’t reach your AI plan.'}`)); note('Alo is waiting', x.text, () => open('applications')); }
   if (kind === 'question') { say(up(`${hi}I have ${x.n > 1 ? `${x.n} questions` : 'a question'} for you.`)); ask(); }
-  if (kind === 'needs_you') { say(up(`${hi}an application needs you.`)); note('An application needs you', x.text, () => open('application', x.id)); }
-  if (kind === 'ready') { say(up(`${hi}an application is ready to submit.`)); note('Ready to submit', x.text, () => open('application', x.id)); }
+  if (kind === 'needs_you') { say(up(`${hi}an application needs you.`)); alarm(); note('An application needs you', x.text, () => open('monitor', x.id)); }
+  if (kind === 'ready') { say(up(`${hi}an application waits for your Submit.`)); alarm(); note('Waiting for your Submit', `${x.text}${x.must ? `. ${x.must} step${x.must === 1 ? ' is' : 's are'} yours.` : ''}`, () => open('monitor', x.id)); }
+  if (kind === 'waiting' && !quiet()) { say(up(`${hi}${x.n} application${x.n === 1 ? ' waits' : 's wait'} for you.`)); alarm(); note(`${x.n} application${x.n === 1 ? ' waits' : 's wait'} for you`, x.text, () => open('monitor')); }
   if (kind === 'submitted') note('Application sent', x.text, () => open('application', x.id));
   if (kind === 'limit') note('Plan limit reached', x.text);
   if (kind === 'allowance') { const up = plans.next(plans.current(store)); say(`${hi}today’s ${x.perDay} applications are used. The next ones open ${x.opensText}.`); note(`Today’s ${x.perDay} applications are used`, `The next ${x.perDay} open ${x.opensText}.${up ? ` Or get ${up.perDay === Infinity ? 'as many as you like' : `${up.perDay} a day`} with ${up.label}, ${up.price}.` : ''}`, () => open('hunt')); }
+  if (kind === 'mail_problem') note('An email needs you', x.text, () => open('inbox', x.id));
   if (kind === 'scam') note('Careful', x.text, () => open('inbox', x.id));
   if (kind === 'interview') { say(up(`${hi}${x.change === 'cancelled' ? 'an interview was cancelled.' : x.change === 'moved' ? 'an interview was moved.' : 'you have an interview.'}`)); note({ booked: 'Interview booked', moved: 'Interview moved', cancelled: 'Interview cancelled' }[x.change] || 'Interview', x.text, () => open('calendar', x.id)); }
   if (kind === 'reminder') { say(up(hi + x.text)); note('Reminder', up(x.text), () => open(/prep|eve/.test(x.reminder) ? 'pack' : 'calendar', x.id)); if (x.reminder === 'interview_prep') alarm(); }
@@ -175,6 +178,8 @@ async function change(key, value) {
   if (key === 'mode') await applyMode();
   if (['applyIn', 'chromeDevice'].includes(key)) { bridge.stop(); for (const d of [live, pretend]) d?.autopilot.tryAgain(); }
   if (key === 'paused' && value) { bridge.stop(); ai.stopAll(); for (const d of [live, pretend]) if (d) { d.applier.stop = true; d.stopHunt = true; } }
+  if (key === 'mailServer') { settings.set(store, 'mailAddress', ''); settings.setInternal(store, 'lastRuns', { ...settings.internal(store, 'lastRuns'), who: '' }); kick(); }
+  if (key === 'paused' && !value) for (const d of [live, pretend]) if (d) kickMail(d);
   if (key === 'autopilot' && value) { desk().autopilot.nextAt = 0; kick(); }
   if (key === 'sttModel') whisper.stop();
   refreshTray(); push();
@@ -185,7 +190,9 @@ async function startPractice() {
   settings.setInternal(store, 'practicePort', Number(new URL(url).port));
   return url;
 }
-const host = () => ({ meter, changed: () => { push(); refreshTray(); }, notify, coach: (_d, kind, x) => { send(coachWin, 'coach', kind, x); push(); }, practice: () => practice, pdf: windows.pdf, hands });
+const host = () => ({ meter, changed: () => { push(); refreshTray(); }, notify, coach: (_d, kind, x) => { send(coachWin, 'coach', kind, x); push(); }, practice: () => practice, pdf: windows.pdf, hands, kickMail });
+// Replies and deletions go out right away, next to whatever else is running. One job at a time.
+function kickMail(d) { if (quitting || !d || working.has('send mail') || cfg().paused || !mailQueue.due(d.store).length) return; job('send mail', () => mailQueue.work(d.ctx)).catch(e => console.error('mail', e.message)); }
 function makeDesk(o) { const d = new Desk({ live: store, host: host(), ...o }); d.kick = kick; d.applier.recover(); return d; }
 async function applyMode() {
   if (cfg().mode === 'practice') { await startPractice(); if (!pretend) pretend = makeDesk({ store: practiceStore(store), practice: true }); }
@@ -196,6 +203,7 @@ async function applyMode() {
 // ---------- by itself ----------
 let ticking = false, again = false, kicked = null;
 async function tick() {
+  for (const d of [live, pretend]) if (d && store) kickMail(d);
   if (ticking) { again = true; return; } if (quitting || cfg().paused) return; ticking = true; again = false; let worked = false;
   try { worked = await scheduler.tick(desk(), { live, job, last: settings.internal(store, 'lastRuns'), findMail: () => (HIDDEN ? null : findMail()), save: (k, v = new Date().toISOString()) => settings.setInternal(store, 'lastRuns', { ...settings.internal(store, 'lastRuns'), [k]: v }) }); }
   catch (e) { if (e.kind !== 'limit') console.error('scheduler', e.message); } finally { ticking = false; push(); }
@@ -249,6 +257,7 @@ handle('file:resume', async (id, kind, how) => {
 });
 const saveText = async (name, text, filters) => { const to = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), name), filters }); if (to.canceled) return false; fs.writeFileSync(to.filePath, text); return true; };
 handle('file:ics', () => saveText('interviews.ics', Cal.ics(Cal.all(desk().store).filter(i => ['booked', 'moved'].includes(i.status)), cfg().prepMinutes), [{ name: 'Calendar', extensions: ['ics'] }]));
+handle('file:log', () => { const cell = v => { const t = String(v ?? ''); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; }, l = api.SCREENS.log(desk()).list; return saveText('my-applications.csv', '\uFEFF' + [['Date', 'Time', 'Job', 'Company', 'Place', 'Site', 'Stage', 'Confirmation', 'Who pressed Submit'], ...l.map(a => [a.day, new Date(a.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), a.title, a.company, a.location, a.source, a.label, a.confirmation, a.by === 'you' ? 'You' : 'Alo'])].map(r => r.map(cell).join(',')).join('\r\n'), [{ name: 'Table', extensions: ['csv'] }]); });
 handle('file:answers', () => saveText('my-answers.json', qa.exportAll(desk().store), [{ name: 'Answers', extensions: ['json'] }]));
 handle('file:answersIn', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Answers', extensions: ['json'] }] }); return r.canceled ? null : qa.importAll(desk().store, fs.readFileSync(r.filePaths[0], 'utf8')); });
 
@@ -300,6 +309,8 @@ function useMail() {
   if (!s.mailServer && mail.length === 1) { settings.set(store, 'mailServer', mail[0].server); if (!s.inboxEvery) settings.set(store, 'inboxEvery', 60); } if (!s.calServer && cal.length === 1) settings.set(store, 'calServer', cal[0].server); push(); return cfg();
 }
 handle('mail:find', () => job('check mail', async () => { const { mail, cal } = await findMail(); if (mail.length || cal.length) useMail(); return { mail: mail.length, calendar: cal.length }; }));
+// Emptying the trash for good is the mailbox's own button: no connection may do that.
+handle('mail:bin', async () => { const a = cfg().mailAddress, s = cfg().mailServer; await openWeb(/gmail|google/i.test(s) ? `https://mail.google.com/mail/${a ? `?authuser=${encodeURIComponent(a)}` : 'u/0/'}#trash` : /@(outlook|hotmail|live|msn)\./i.test(a) ? 'https://outlook.live.com/mail/0/deleteditems' : 'https://outlook.office.com/mail/deleteditems'); return true; });
 handle('mail:use', yes => { if (!yes) settings.setInternal(store, 'probes', { ...settings.internal(store, 'probes'), mailNo: true }); else useMail(); push(); return true; });
 
 // Speech
@@ -343,7 +354,7 @@ async function smokeTest() {
     r.trayIcon = !nativeImage.createFromPath(icon('tray.png')).isEmpty();
     r.screens = Object.keys(api.SCREENS).filter(k => !['job', 'application', 'mock', 'transcript'].includes(k)).filter(k => { try { api.SCREENS[k](live); return false; } catch { return true; } });
     r.pdf = (await windows.pdf('<h1>Test</h1>')).subarray(0, 4).toString() === '%PDF';
-    r.ok = r.schema >= 3 && r.practice === 200 && r.trayIcon && r.pdf && !r.screens.length && r.lockedSites.join() === 'linkedin,indeed';
+    r.ok = r.schema >= 4 && r.practice === 200 && r.trayIcon && r.pdf && !r.screens.length && r.lockedSites.join() === 'linkedin,indeed';
   } catch (e) { r.ok = false; r.error = e.message; }
   fs.writeFileSync(path.join(store.dir, 'smoke-test.json'), JSON.stringify(r, null, 2));
   process.stdout.write('RECRUITER_SMOKE ' + JSON.stringify(r) + '\n');

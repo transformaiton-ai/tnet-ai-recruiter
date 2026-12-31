@@ -12,7 +12,7 @@ class Hands {
     const partition = practice ? 'practice-browser' : 'persist:recruiter', ses = session.fromPartition(partition);
     ses.setPermissionRequestHandler((_wc, _p, done) => done(false)); ses.setPermissionCheckHandler(() => false);
     if (!ses.tnetNoDownloads) { ses.tnetNoDownloads = true; ses.on('will-download', e => e.preventDefault()); }
-    this.practice = practice; this.label = title; this.hidden = hidden;
+    this.practice = practice; this.label = title; this.hidden = hidden; this.steps = 0;
     this.win = new BrowserWindow({ width: 1180, height: 900, show: false, icon, title: `Alo’s browser: ${title}`, backgroundColor: '#ffffff', paintWhenInitiallyHidden: true, webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false } });
     this.win.setMenuBarVisibility(false);
     this.win.on('page-title-updated', e => e.preventDefault());
@@ -26,7 +26,10 @@ class Hands {
   }
   get alive() { return !this.win.isDestroyed(); }
   get url() { return this.alive ? this.win.webContents.getURL() : ''; }
-  show() { if (!this.alive) return false; if (this.hidden) return true; if (this.win.isMinimized()) this.win.restore(); this.win.show(); this.win.focus(); return true; }
+  // Tells the Monitor what is going on here.
+  tell(text) { this.steps++; this.onStep?.(text); }
+  get host() { try { const h = new URL(this.url).hostname; return h === '127.0.0.1' ? 'the practice site' : h; } catch { return ''; } }
+  show() { if (!this.alive) return false; this.keep = true; if (this.hidden) return true; if (this.win.isMinimized()) this.win.restore(); this.win.show(); this.win.focus(); return true; }
   close() { if (this.alive) this.win.destroy(); }
   onClosed(fn) { this.win.once('closed', fn); }
 
@@ -37,7 +40,7 @@ class Hands {
   async call(name, ...args) { if (name === 'article') return (await this.js('window.__tnetKit.article()')).join(''); return this.js(`window.__tnetKit.${name}(${args.map(a => JSON.stringify(a ?? null)).join(',')})`); }
 
   async open(url) {
-    if (!this.allowed(url)) throw new Error('Only secure web pages (https) can be opened.');
+    if (!this.allowed(url)) throw new Error('Only secure web pages (https) can be opened.'); this.tell('Opening the page');
     await limit(this.win.webContents.loadURL(url), 45000, 'The page took too long to open.').catch(e => { if (!/ERR_ABORTED|\(-3\)/.test(e.message)) throw new Error(/took too long/.test(e.message) ? e.message : 'The page did not open. Check the internet connection.'); });
     await this.settle();
   }
@@ -51,7 +54,12 @@ class Hands {
       last = q;
     }
   }
-  read() { return this.call('read'); }
+  read() { this.tell('Reading the page'); return this.call('read'); }
+  // Looks without touching anything, while the user works on the page.
+  peek() { return this.call('read'); }
+  async thanks(re) { await this.call('thanks', re).catch(() => {}); await wait(this.practice ? 60 : 400); }
+  flag() {}
+  async busy() { return !!this.keep || !!(await this.call('touched').catch(() => false)); }
   async fill(f, value) {
     if (['radio', 'checks'].includes(f.type) && f.keys) { for (const v of [].concat(value)) { const i = f.options.indexOf(v); if (i < 0) return false; await this.call('set', f.keys[i], 'click'); } return true; }
     if (f.type === 'checkbox') return this.call('set', f.k, 'click');
@@ -67,14 +75,14 @@ class Hands {
   async pick(choice) { await this.call('pick', choice.k); await wait(200); return true; }
   // Many fields in one go. In this window each one is still set by itself.
   async fillMany(items) {
-    const out = [];
+    const out = []; this.tell(`Filling in ${items.length} field${items.length === 1 ? '' : 's'}`);
     for (const { f, value, typed } of items) {
       if (f.type !== 'combo') { out.push(await this.fill(f, value) !== false); continue; }
       const c = (await this.choices(f, typed)).find(x => x.text === value); if (c) await this.pick(c); out.push(!!c);
     }
     return out;
   }
-  press(b) { return this.call('press', b.k); }
+  press(b, { send = false } = {}) { this.tell(send ? 'Pressing Submit' : 'Going on to the next page'); return this.call('press', b.k); }
   mark(keys) { return this.call('mark', keys).catch(() => {}); }
 
   async cdp(fn) {
@@ -82,7 +90,7 @@ class Hands {
     try { return await fn((m, p) => limit(d.sendCommand(m, p), 8000, 'The page stopped answering.')); } finally { if (mine && this.alive && d.isAttached()) d.detach(); }
   }
   async upload(f, file) {
-    await this.cdp(async send => { const find = `(()=>{const l=[document];for(let i=0;i<l.length;i++){const hit=l[i].querySelector('input[type=file][data-tnet-k="${Number(f.k)}"]');if(hit)return hit;for(const e of l[i].querySelectorAll('*'))if(e.shadowRoot)l.push(e.shadowRoot)}return null})()`, { result } = await send('Runtime.evaluate', { expression: find }); if (!result?.objectId) throw new Error('The upload field is not on the page any more.'); await send('DOM.setFileInputFiles', { objectId: result.objectId, files: [file] }); });
+    this.tell('Attaching a file'); await this.cdp(async send => { const find = `(()=>{const l=[document];for(let i=0;i<l.length;i++){const hit=l[i].querySelector('input[type=file][data-tnet-k="${Number(f.k)}"]');if(hit)return hit;for(const e of l[i].querySelectorAll('*'))if(e.shadowRoot)l.push(e.shadowRoot)}return null})()`, { result } = await send('Runtime.evaluate', { expression: find }); if (!result?.objectId) throw new Error('The upload field is not on the page any more.'); await send('DOM.setFileInputFiles', { objectId: result.objectId, files: [file] }); });
     await wait(this.practice ? 150 : 2500); await this.settle(8000); return true;
   }
   // A picture of the whole page, as proof of what was filled in.

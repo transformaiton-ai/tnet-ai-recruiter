@@ -22,11 +22,18 @@ const STATES = { queued: 'In line', tailoring: 'Writing the resume', filling: 'F
 const BUSY = new Set(['tailoring', 'filling', 'submitting']), OPEN = ['queued', 'tailoring', 'filling', 'needs_answer', 'needs_you', 'ready', 'submitting', 'later', 'failed'], SENT = ['submitted', 'responded', 'interview', 'offer', 'accepted', 'declined', 'rejected', 'ghosted'];
 const NEXT = /^(save (and|&) continue|save (and|&) next|next( step)?|continue|proceed|review( (my |your )?application)?|go to (next|review).*)\b/i, SEND = /\b(submit|send|finish|complete)\b.*\b(application|form)\b|^(submit|send|apply|finish|complete)( now)?$|^submit\b/i, APPLY = /^(apply( now| here| online| for this (job|position|role)| to this (job|position)| on company (web)?site)?|i'?m interested|start (my |your )?application|easy apply|quick apply)\b/i, BACK = /\b(back|cancel|previous|save (as draft|for later)|sign ?in|log ?in|linkedin|indeed|dropbox|google drive|autofill|import|share|refer|remove|delete)\b/i;
 const SENT_TEXT = /(application (has been |was |is )?(successfully )?(submitted|received|sent|complete)|thank(s| you) for (applying|your application|your interest|submitting)|we('ve| have) received your application|successfully applied)/i;
+// The words above also stand in job ads ("thank you for your interest"). So they only count when they are new
+// on the page, or when the form they stand next to is gone.
+const said = t => [...String(t || '').matchAll(new RegExp(SENT_TEXT.source, 'gi'))].length, isForm = p => p.fields.some(f => f.type === 'file' || f.required);
+const ALREADY = /(you('ve| have) already (applied|submitted)|already applied (to|for) this|you applied (on|to this))/i;
+// The words in front of a waiting tab's title.
+const TAB = { ready: 'Press Submit', needs_answer: 'Question for you', needs_you: 'Your turn', sign_in: 'Sign in' };
+const LOOKS = { near: [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600], far: [60, 150, 300, 720] }; // seconds between two looks at a tab in Chrome; each one is a step of the plan
 const WAITS = new Set(['limit', 'chrome', 'auth', 'missing']); // the plan or Chrome is not there: the job itself is fine
 const LIVE_PAGES = 3; // forms kept open while they wait; older ones are filled again when needed
 
 class Applier {
-  constructor(ctx) { this.ctx = ctx; this.pages = new Map(); this.running = null; this.sending = new Set(); this.tried = new Set(); this.stop = false; }
+  constructor(ctx) { this.ctx = ctx; this.pages = new Map(); this.running = null; this.sending = new Set(); this.tried = new Set(); this.stop = false; this.seen = new Map(); this.looks = new Map(); }
   get store() { return this.ctx.store; }
 
   // ---------- records ----------
@@ -80,12 +87,13 @@ class Applier {
   async open(app, job) {
     let h = this.page(app.id);
     if (!h) {
-      const waiting = [...this.pages.keys()].filter(k => k !== app.id && !this.sending.has(k)); while (waiting.length >= LIVE_PAGES) this.closePage(waiting.shift());
+      const waiting = [...this.pages.keys()].filter(k => k !== app.id && !this.sending.has(k)); let over = waiting.length - LIVE_PAGES + 1;
+      for (const k of waiting) { if (over <= 0) break; if (await this.page(k)?.busy?.()) continue; this.closePage(k); over--; } // never the one the user is working on
       h = await this.ctx.openHands({ id: app.id, job }); this.pages.set(app.id, h); h.onClosed?.(() => { if (this.pages.get(app.id) === h) this.pages.delete(app.id); });
     }
     await h.open(job.apply_url); return h;
   }
-  closePage(id) { const h = this.pages.get(id); this.pages.delete(id); try { h?.close(); } catch {} }
+  closePage(id) { const h = this.pages.get(id); this.pages.delete(id); clearTimeout(this.looks.get(id)); this.looks.delete(id); try { h?.close(); } catch {} }
   closeAll() { for (const id of [...this.pages.keys()]) this.closePage(id); }
 
   async prepare(id, { resumePage = false } = {}) {
@@ -102,7 +110,7 @@ class Applier {
       const resume = await this.resume(app, job); app = this.row(id); this.halt();
       this.set(id, 'filling', { progress: resumePage ? 'Going on with the form' : 'Opening the form' });
       const h = resumePage && this.page(id) ? this.page(id) : await this.open(app, job);
-      return await this.walk(id, h, job, resume, resumePage);
+      return await this.waits(id, await this.walk(id, h, job, resume, resumePage));
     } catch (e) {
       if (e.halted) { this.set(id, 'queued'); return 'queued'; }
       if (WAITS.has(e.kind)) { this.set(id, 'queued', { notes: e.message }); this.closePage(id); throw e; } // not this job's fault: it stays in line
@@ -124,9 +132,39 @@ class Applier {
   async signIn(id, h, page, job) {
     const items = page.fields.filter(f => ['text', 'email'].includes(f.type) && !f.value && /name|e-?mail/i.test(f.label)).map(f => ({ f, value: qa.fromProfile(this.store, f.label) })).filter(x => x.value);
     // The tab is marked first: filling in can make a password manager step in, and then Chrome lets go of the tab.
-    await h.mark(page.fields.filter(f => f.type === 'password').map(f => f.k)); h.show('Sign in');
+    await h.mark(page.fields.filter(f => f.type === 'password').map(f => f.k), TAB.sign_in);
     const filled = items.length ? (await h.fillMany(items).catch(() => [])).some(Boolean) : false;
     return this.needsYou(id, `${job.company} needs an account. ${h.chrome ? 'In Chrome, open the tab marked “● Sign in”' : 'In Alo’s window'}, sign in, or choose a password and create the account${filled ? ' (your name and email are filled in)' : ''}. Then press “I’m signed in”. I never type passwords.`, 'sign_in');
+  }
+
+  // ---------- a form that waits for the user ----------
+  // Its tab says so, and Alo looks now and then whether the user has sent it.
+  async waits(id, state) {
+    const h = this.page(id); if (!h || !['ready', 'needs_you', 'needs_answer'].includes(state)) return state;
+    await h.flag?.(state === 'needs_you' && this.row(id).needs === 'sign_in' ? TAB.sign_in : TAB[state]); if (state !== 'needs_answer') this.follow(id); return state;
+  }
+  follow(id, near = false) {
+    clearTimeout(this.looks.get(id)); const h = this.page(id); if (!h?.peek) return; let i = 0;
+    const plan = h.chrome ? LOOKS[near ? 'near' : 'far'] : null, open = () => this.page(id) === h && ['ready', 'needs_you'].includes(this.row(id).state) && !this.sending.has(id);
+    const next = () => { const s = plan ? plan[i++] : 4; if (!s) return; const t = setTimeout(look, s * (this.ctx.fast ? 150 : 1000)); t.unref?.(); this.looks.set(id, t); };
+    const look = async () => {
+      try { if (!open()) return; if (this.running === id) return next(); const p = await h.peek(); if (open() && this.went(id, p)) { await this.sent(id, p, h, 'you'); return; } if (open()) this.did(id, p); } catch { /* the page is loading, or gone */ }
+      if (this.pages.get(id) === h) next();
+    };
+    next();
+  }
+  // Does the page say that the application is in?
+  went(id, page) {
+    const was = this.seen.get(id), n = said(page.text); if (!was || !n || page.fields.some(f => f.required && !f.value)) return false;
+    return n > was.said || (was.form && !isForm(page));
+  }
+  see(id, page) { if (page.fields.length) this.seen.set(id, { said: said(page.text), form: isForm(page) }); }
+  // What only the user can do on this form before it can go out.
+  mustDo(id) { const ok = this.confirmed(id) || {}; return parse(this.row(id).left_json, []).filter(l => l.required && !l.done && !(l.label in ok)); }
+  // The user did one of them on the page: it leaves the list of what is still theirs.
+  did(id, page) {
+    const left = parse(this.row(id).left_json, []); let n = 0; for (const l of left) if (l.required && !l.done && page.fields.some(f => f.label === l.label && f.value)) { l.done = true; n++; }
+    if (n) { this.store.run('UPDATE application SET left_json=? WHERE id=?', JSON.stringify(left), id); this.ctx.changed?.(); }
   }
 
   async walk(id, h, job, resume, resumed = false) {
@@ -140,6 +178,7 @@ class Applier {
       let page = ahead || await h.read(); ahead = null;
       if (page.flags.password && !page.flags.captcha && !page.flags.warning) { keep(); return this.signIn(id, h, page, job); }
       const stop = this.trouble(id, page, job); if (stop) { keep(); return stop; }
+      this.see(id, page);
       if (!page.fields.length) {
         if (page.frames.length && !seen.has(page.frames[0])) { seen.add(page.frames[0]); await (h.enter ? h.enter(0) : h.open(page.frames[0])); continue; } // the form lives in a frame of a known system: open it directly
         const go = page.buttons.find(b => APPLY.test(b.text) && !BACK.test(b.text)) || (step ? page.buttons.find(b => NEXT.test(b.text)) : null);
@@ -188,7 +227,7 @@ class Applier {
 
       const buttons = after.buttons.filter(b => !BACK.test(b.text)), next = buttons.find(b => NEXT.test(b.text)), send = buttons.filter(b => SEND.test(b.text)).sort((a, b) => Number(b.submit) - Number(a.submit))[0], must = user.filter(u => u.required);
       if (next && !(send && send.submit && !next.submit)) {
-        if (must.length) { await h.mark(must.map(u => u.f.k)); return this.needsYou(id, must.length === 1 ? `Only you can answer this: ${must[0].label}` : `${must.length} questions here only you can answer.`, 'steps'); }
+        if (must.length) { await h.mark(must.map(u => u.f.k), TAB.needs_you); return this.needsYou(id, must.length === 1 ? `Only you can answer this: ${must[0].label}` : `${must.length} questions here only you can answer.`, 'steps'); }
         const before = this.sign(after); await h.press(next); await h.settle();
         const now2 = await h.read(), errors = now2.fields.filter(f => f.error);
         if (this.sign(now2) === before || errors.length) {
@@ -210,7 +249,8 @@ class Applier {
     if (page.flags.captcha) { this.ctx.siteStop?.(this.row(id).source_id, 'The site asked for a robot check.'); return this.needsYou(id, 'The site wants to know you are a person. Do the check on the page, then press Continue.', 'robot'); }
     if (page.flags.password) return this.needsYou(id, `${job.company} needs an account. Sign in or create one yourself, then press Continue. I never type passwords.`, 'sign_in');
     if (page.flags.closed && !page.fields.length) return this.gone(id, job);
-    if (SENT_TEXT.test(page.text) && !page.fields.some(f => f.required)) return this.sent(id, page);
+    if (this.went(id, page)) return this.sent(id, page, this.page(id), 'you');
+    if (ALREADY.test(page.text) && !isForm(page) && !page.buttons.some(b => APPLY.test(b.text))) return this.sent(id, page, this.page(id), 'you', 'The site says you already applied');
     return null;
   }
 
@@ -218,11 +258,11 @@ class Applier {
     const dir = path.join(this.ctx.dir, 'jobs', job.id), byItself = this.auto(id, left, answers); fs.mkdirSync(dir, { recursive: true });
     // In Chrome a picture costs a step. When Alo goes straight on, the picture of the confirmation is the proof.
     const file = path.join(dir, 'form.jpg'); if (!(byItself && h.chrome)) try { fs.writeFileSync(file, await h.shot()); } catch (e) { this.event(id, 'no_picture', e.message); }
-    if (user.length) await h.mark(user.map(u => u.f.k));
+    if (user.length) await h.mark(user.map(u => u.f.k), byItself ? '' : TAB.ready);
     this.set(id, 'ready', { evidence_path: fs.existsSync(file) ? file : null, answers_json: [...answers.values()], left_json: left });
     this.log(`${job.title} at ${job.company} is ready to submit.`, id);
     if (byItself) return this.submit(id, { auto: true, inside: true, page });
-    this.ctx.notify?.('ready', { id, text: `${job.title} at ${job.company}` }); return 'ready';
+    this.ctx.notify?.('ready', { id, text: `${job.title} at ${job.company}`, must: left.filter(l => l.required).length }); return 'ready';
   }
   // May this one go out without a click? Never when the form has a step that belongs to the user.
   auto(id, left, answers) {
@@ -248,7 +288,14 @@ class Applier {
   // The switch "Tick “I certify this is true” for me". Never for sites where the user submits, like USAJOBS.
   mayTickTruth(app) { return this.ctx.settings().truthBoxes === true && !this.store.get('SELECT user_submits FROM source WHERE id=?', app.source_id)?.user_submits; }
 
-  async submit(id, { auto = false, inside = false, page: seen = null } = {}) {
+  // When Claude stops before the button was pressed, nothing is lost: the form is filled again and sent, once.
+  async submit(id, o = {}) {
+    try { return await this.waits(id, await this.press(id, o)); } catch (e) {
+      if (!(e.again || e.silent) || o.inside || o.second || this.row(id).state !== 'ready') throw e;
+      this.event(id, 'again', e.message); this.closePage(id); return this.submit(id, { ...o, page: null, second: true });
+    }
+  }
+  async press(id, { auto = false, inside = false, page: seen = null } = {}) {
     const app = this.row(id), job = hunt.getJob(this.store, app.job_id), src = this.store.get('SELECT * FROM source WHERE id=?', app.source_id);
     if (app.state !== 'ready') throw new Error('This application is not ready to submit.');
     if (src?.user_submits) throw new Error('You always submit government applications yourself. Open the form and press its button.');
@@ -266,15 +313,15 @@ class Applier {
       const boxes = this.mayTickTruth(app) ? page.fields.filter(f => f.required && !f.value && f.type === 'checkbox' && mayTick(f)) : [];
       if (boxes.length) { await h.fillMany(boxes.map(f => ({ f, value: 'yes' }))); page = await h.read(); this.event(id, 'ticked', boxes.map(f => f.label).join(' / ')); }
       const blank = page.fields.filter(f => f.required && !f.value), stop = this.trouble(id, page, job); if (stop) return stop;
-      if (blank.length && !auto) { await h.mark(blank.map(f => f.k)); h.show(); throw new Error(`One step is yours first: “${clean(blank[0].label, 120)}”${blank.length > 1 ? ` and ${blank.length - 1} more` : ''}. I opened the form. Do it there, then press Submit again.`); }
+      if (blank.length && !auto) { await h.mark(blank.map(f => f.k)); await h.show(TAB.ready); this.sending.delete(id); this.follow(id, true); throw new Error(`One step is yours first: “${clean(blank[0].label, 120)}”${blank.length > 1 ? ` and ${blank.length - 1} more` : ''}. I opened the form. Do it there and press Submit on the page, or let Alo press it.`); }
       if (blank.length) { await h.mark(blank.map(f => f.k)); return this.needsYou(id, `Still empty: ${blank[0].label}. ${blank.length > 1 ? `And ${blank.length - 1} more. ` : ''}Fill it in the window, then press Continue.`); }
       const btn = page.buttons.filter(b => SEND.test(b.text) && !BACK.test(b.text)).sort((a, b) => Number(b.submit) - Number(a.submit))[0];
       if (!btn) return this.needsYou(id, 'I can’t see the Submit button any more. Take a look at the window.');
-      this.set(id, 'submitting', { mode: auto ? (app.approved === 1 ? 'approved' : this.ctx.settings().applyMode) : 'review' }); // saved before the press, so a crash can't send it twice
+      this.see(id, page); this.set(id, 'submitting', { mode: auto ? (app.approved === 1 ? 'approved' : this.ctx.settings().applyMode) : 'review' }); // saved before the press, so a crash can't send it twice
       await h.press(btn, { send: true });
       for (let i = 0; i < 12; i++) {
         await h.settle(4000); const after = await h.read();
-        if (SENT_TEXT.test(after.text) && !after.fields.some(f => f.required && !f.value)) return await this.sent(id, after, h);
+        if (this.went(id, after)) return await this.sent(id, after, h);
         const errors = after.fields.filter(f => f.error); if (errors.length) { await h.mark(errors.map(f => f.k)); return this.needsYou(id, `The site did not accept it yet: ${errors[0].label}: ${errors[0].error}`); }
         if (after.flags.captcha) return this.trouble(id, after, job);
         await new Promise(r => setTimeout(r, this.ctx.fast ? 20 : 1200));
@@ -287,20 +334,32 @@ class Applier {
     }
     finally { this.sending.delete(id); this.ctx.changed?.(); }
   }
-  async sent(id, page, h = this.page(id)) {
+  // "who" pressed Submit: Alo, or the user on the page. The last page is kept as a picture, and its tab closed.
+  async sent(id, page, h = this.page(id), who = '', words = '') {
     const app = this.row(id), job = hunt.getJob(this.store, app.job_id), number = page.text.match(/(?:confirmation|reference|application)(?: (?:number|id|code|#))?\s*[:#]?\s*([A-Z]{0,5}-?[A-Z0-9]*\d[A-Z0-9-]{3,})/i)?.[1] || '';
-    const dir = path.join(this.ctx.dir, 'jobs', job.id), file = path.join(dir, 'confirmation.jpg'); fs.mkdirSync(dir, { recursive: true }); try { if (h?.alive) fs.writeFileSync(file, await h.shot()); } catch {}
-    this.set(id, 'submitted', { submitted_at: now(), confirmation: number || clean(page.text.match(SENT_TEXT)?.[0] || 'Confirmed by the site', 120), evidence_path: fs.existsSync(file) ? file : app.evidence_path, mode: app.mode || 'review' });
+    const dir = path.join(this.ctx.dir, 'jobs', job.id), file = path.join(dir, 'confirmation.jpg'); fs.mkdirSync(dir, { recursive: true }); try { if (h?.alive) { await h.thanks?.(SENT_TEXT.source); fs.writeFileSync(file, await h.shot()); } } catch (e) { this.event(id, 'no_picture', e.message); }
+    this.set(id, 'submitted', { submitted_at: now(), confirmation: words || number || clean(page.text.match(SENT_TEXT)?.[0] || 'Confirmed by the site', 120), evidence_path: fs.existsSync(file) ? file : app.evidence_path, mode: who || app.mode || 'review' });
     this.store.run("UPDATE job SET status='applied' WHERE id=?", job.id); questions.drop(this.store, id); this.log(`Applied to ${job.title} at ${job.company}.`, id); this.ctx.notify?.('submitted', { id, text: `${job.title} at ${job.company}` });
-    setTimeout(() => this.closePage(id), this.ctx.fast ? 0 : 4000).unref?.(); return 'submitted';
+    this.seen.delete(id); if (h?.chrome) this.closePage(id); else setTimeout(() => this.closePage(id), this.ctx.fast ? 0 : 2500).unref?.(); return 'submitted';
+  }
+  // Their mail says "we got your application" while the form still waits here: then it did go through.
+  arrived(id, at = now()) {
+    const a = this.row(id); if (!['ready', 'needs_you', 'submitting'].includes(a.state)) return false;
+    this.set(id, 'submitted', { submitted_at: at, confirmation: 'Confirmed by their email' }); this.store.run("UPDATE job SET status='applied' WHERE id=?", a.job_id); questions.drop(this.store, id); this.closePage(id); return true;
   }
   // The user pressed Submit on the site themselves.
   async markSubmitted(id) {
-    const h = this.page(id); if (h) { const p = await h.read().catch(() => null); if (p && SENT_TEXT.test(p.text)) return this.sent(id, p, h); }
-    const app = this.row(id); if (SENT.includes(app.state)) return app.state;
+    const h = this.page(id), app = this.row(id); if (h && !SENT.includes(app.state)) { const p = await (h.peek ? h.peek() : h.read()).catch(() => null); if (p && said(p.text) && !p.fields.some(f => f.required && !f.value)) return this.sent(id, p, h, 'you'); }
+    if (SENT.includes(app.state)) return app.state;
     this.set(id, 'submitted', { submitted_at: now(), confirmation: 'You said you submitted it', mode: 'you' }); this.store.run("UPDATE job SET status='applied' WHERE id=?", app.job_id); questions.drop(this.store, id); this.closePage(id); return 'submitted';
   }
-  async show(id) { let h = this.page(id); if (!h) { const app = this.row(id); if (['ready', 'needs_you'].includes(app.state)) { await this.prepare(id); h = this.page(id); } } if (!h) throw new Error('This form is not open. Press Try again first.'); h.show(); return true; }
+  // Takes the user to the form. Is its page closed, Alo opens and fills it again first.
+  async show(id) {
+    let h = this.page(id); const again = !h;
+    if (!h && ['ready', 'needs_you'].includes(this.row(id).state)) { const r = await this.prepare(id); if (SENT.includes(r)) return { sent: true }; h = this.page(id); }
+    if (!h) throw new Error('This form is not open. Press Try again first.');
+    const a = this.row(id), front = await h.show(a.needs === 'sign_in' ? TAB.sign_in : TAB[a.state] || TAB.needs_you); this.follow(id, true); return { front: front !== false, tab: h.mine || '', again };
+  }
   later(id, state = 'later') { if (BUSY.has(this.row(id).state) && this.running === id) this.stop = true; questions.drop(this.store, id); this.set(id, state); this.closePage(id); if (state === 'skipped') this.store.run("UPDATE job SET status='skipped' WHERE id=?", this.row(id).job_id); }
 
   // After a crash, a restart or a night of sleep.
@@ -313,7 +372,7 @@ class Applier {
 }
 
 const list = store => store.all('SELECT a.*, j.title, j.company, j.location, j.apply_url, j.fit_score, s.name source_name, s.user_submits FROM application a JOIN job j ON j.id=a.job_id LEFT JOIN source s ON s.id=a.source_id ORDER BY a.updated_at DESC').map(a => ({ id: a.id, jobId: a.job_id, title: a.title, company: a.company, location: a.location, url: a.apply_url, fit: a.fit_score, source: a.source_name || 'Added by you', userSubmits: !!a.user_submits, state: a.state, label: STATES[a.state] || a.state, progress: a.progress, waiting: a.waiting_for, needs: a.state === 'needs_you' ? a.needs || 'look' : null, approved: a.approved, notes: a.notes, resumeId: a.resume_id, letter: a.cover_letter, creativity: a.creativity, answers: parse(a.answers_json, []), left: parse(a.left_json, []), confirmation: a.confirmation, picture: !!a.evidence_path, submittedAt: a.submitted_at, updatedAt: a.updated_at, mode: a.mode, createdAt: a.created_at }));
-const history = (store, id) => store.all("SELECT at, kind, detail FROM application_event WHERE application_id=? AND kind<>'confirmed_answers' ORDER BY id DESC LIMIT 40", id).map(e => ({ ...e, label: STATES[e.kind] || { ticked: 'Ticked with your permission', no_picture: 'No picture of the form', unclear: 'Not clear if it was sent' }[e.kind] || e.kind }));
+const history = (store, id) => store.all("SELECT at, kind, detail FROM application_event WHERE application_id=? AND kind<>'confirmed_answers' ORDER BY id DESC LIMIT 40", id).map(e => ({ ...e, label: STATES[e.kind] || { ticked: 'Ticked with your permission', no_picture: 'No picture of the page', unclear: 'Not clear if it was sent', again: 'Alo started again' }[e.kind] || e.kind }));
 // Stages after sending are the user's to change (the pipeline from TNet Jobs Finder).
 function stage(store, id, state) {
   if (![...SENT, 'skipped', 'later'].includes(state)) throw new Error('Unknown stage.');

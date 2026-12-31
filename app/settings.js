@@ -58,6 +58,7 @@ const DEFS = {
   mailAddress: ['', text(200)],
   calServer: ['', text(120)],
   inboxEvery: [0, oneOf([0, 30, 60, 180])],
+  mailAuto: [false, bool], // Alo answers, sends and clears the inbox by himself. What still waits: mail/queue.js, waits()
   morning: [true, bool], // what today looks like, once every morning
   meetFrom: [9, int(0, 23)],
   meetTo: [17, int(1, 24)],

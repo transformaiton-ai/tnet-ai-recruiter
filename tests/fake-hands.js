@@ -4,7 +4,7 @@ const { FORMS, FIELDS, jobs } = require('../app/practice/server');
 
 class FakeHands {
   constructor(site, { job }) { this.site = site; this.job = jobs.find(j => job.apply_url.endsWith('/' + j.id)); this.alive = true; this.at = 'posting'; this.step = 0; this.values = {}; this.errors = {}; this.shots = 0; this.marked = []; this.pressedSubmit = 0; site.opened.push(this); }
-  onClosed() {} close() { this.alive = false; } show() { this.shown = true; } async settle() {} async mark(k) { this.marked = k; } async shot() { this.shots++; return Buffer.from('picture'); }
+  onClosed(fn) { (this.closers ||= []).push(fn); } close() { this.alive = false; for (const fn of (this.closers || []).splice(0)) fn(); } show() { this.shown = true; } async settle() {} async mark(k) { this.marked = k; } async shot() { this.shots++; return Buffer.from('picture'); }
   async open() { this.at = 'posting'; this.step = 0; this.errors = {}; }
   get names() { return FORMS[this.job.form][this.step][1]; }
   async read() {

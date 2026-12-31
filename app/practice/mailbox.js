@@ -7,6 +7,10 @@ class PracticeMail {
   get state() { return this.store.setting('practiceMail', { sent: [], extra: [], events: {}, step: 0 }); }
   set state(v) { this.store.saveSetting('practiceMail', v); }
   get canSend() { return true; }
+  get canTrash() { return true; }
+  address = 'you@practice.example';
+  async who() { return this.address; }
+  async trash({ messages, back = false }) { const s = this.state; s.trash = back ? (s.trash || []).filter(x => !messages.includes(x)) : [...new Set([...(s.trash || []), ...messages])]; this.state = s; return true; }
   async fetch() {
     const s = this.state;
     if (s.step === 2 && s.start) { const d = new Date(s.start); do d.setDate(d.getDate() + 1); while ([0, 6].includes(d.getDay())); s.extra.push(reschedule(this.name(), d.toISOString())); s.step = 3; this.state = s; }

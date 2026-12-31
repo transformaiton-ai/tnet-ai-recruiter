@@ -153,7 +153,13 @@ function kit() {
   // The whole text of a page, for the LinkedIn helper, and job links of a results page without their search details.
   const article = () => { const m = text(document.querySelector('main,[role=main],article')); return pieces(m.length > 200 ? m : bodyText(), 22); };
   const cards = pattern => links(pattern).map(l => [short(l.url).split('#')[0], l.title, ...l.lines].map(x => x.replace(/\n/g, ' ').slice(0, 160)).join('\n').slice(0, 950));
+  // The words in front of the tab's title tell the user, and front.js, which tab it is.
   const flag = why => { document.title = '● ' + why + ': ' + document.title.replace(/^● [^:]*: /, ''); return true; };
-  return { read, set, choices, pick, press, mark, quiet, links, signedOut, nap, settle, fill, offer, shut, attach, flag, lines, pack, look, once, fillAll, go, enter, article, cards };
+  // Did the user type or click here? Then their tab is never closed behind their back.
+  const mine = e => { if (e.isTrusted) window.__tnetTouched = 1; }; if (!window.__tnetWatch) { window.__tnetWatch = 1; for (const t of ['input', 'change', 'click', 'keydown']) window.addEventListener(t, mine, true); }
+  const touched = () => !!window.__tnetTouched;
+  // Puts "Thank you for applying" in view, so the picture shows it.
+  const thanks = re => { const r = new RegExp(re, 'i'), l = every('h1,h2,h3,h4,p,div,span,section,[role=alert],[role=status]').filter(e => shown(e) && r.test(text(e))); const el = l.filter(e => !l.some(x => x !== e && e.contains(x)))[0] || l[l.length - 1]; if (el) el.scrollIntoView({ block: 'center' }); else window.scrollTo(0, 0); return !!el; };
+  return { read, set, choices, pick, press, mark, quiet, links, signedOut, nap, settle, fill, offer, shut, attach, flag, touched, thanks, lines, pack, look, once, fillAll, go, enter, article, cards };
 }
 module.exports = { SOURCE: `(${kit.toString()})()` };

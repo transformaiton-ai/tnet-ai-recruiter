@@ -26,12 +26,14 @@ const apply = require('./apply/engine');
 const autopilot = require('./apply/autopilot');
 const allowance = require('./apply/allowance');
 const inbox = require('./mail/inbox');
+const queue = require('./mail/queue');
 const rules = require('./mail/rules');
 const connect = require('./mail/connect');
 const Cal = require('./calendar/interviews');
 const prep = require('./interviews/prep');
 const coach = require('./coach/coach');
 const dash = require('./insights/dashboard');
+const monitor = require('./monitor');
 const offers = require('./insights/offers');
 const { MODELS } = require('./speech/whisper');
 const { now, clean, parse, norm, localDay } = require('./text');
@@ -61,7 +63,7 @@ const SCREENS = {
   home: d => {
     const c = P.counts(d.store), g = career.progress(d.store), apps = d.store.all('SELECT state FROM application'), n = s => apps.filter(a => s.includes(a.state)).length;
     const m = d.store.setting('morning', null);
-    return { better: better(d), morning: m && m.day === localDay() ? m : null, review: review.view(d.store), daily: daily.size(d) ? daily.build(d).jobs.length : 0, profile: { ready: P.contactReady(d.store), ...c }, interviewLeft: g.reduce((x, p) => x + p.left, 0), routes: routes.all(d.store).filter(r => r.chosen).map(r => r.title), wanted: hunt.searches(d.store), master: !!studio.latestMaster(d.store), hunted: d.store.setting('lastHunt', null)?.at || null, digest: hunt.digest(d.store).map(hunt.view), ready: n(['ready']), needs: n(['needs_answer', 'needs_you']), submitted: n(apply.SENT), autopilot: status(d), questions: questions.open(d.store), drafts: d.store.get("SELECT COUNT(*) n FROM draft WHERE state='pending'").n, interviews: Cal.all(d.store).filter(i => ['booked', 'moved'].includes(i.status) && Date.parse(i.ends_at) > Date.now()).slice(0, 3), log: d.store.all('SELECT at, kind, text FROM run_log WHERE at>=? ORDER BY id DESC LIMIT 12', dayStart()) };
+    return { better: better(d), morning: m && m.day === localDay() ? m : null, review: review.view(d.store), daily: daily.size(d) ? daily.build(d).jobs.length : 0, profile: { ready: P.contactReady(d.store), ...c }, interviewLeft: g.reduce((x, p) => x + p.left, 0), routes: routes.all(d.store).filter(r => r.chosen).map(r => r.title), wanted: hunt.searches(d.store), master: !!studio.latestMaster(d.store), hunted: d.store.setting('lastHunt', null)?.at || null, digest: hunt.digest(d.store).map(hunt.view), ready: n(['ready']), needs: n(['needs_answer', 'needs_you']), submitted: n(apply.SENT), autopilot: status(d), questions: questions.open(d.store), drafts: inbox.todo(d.store), interviews: Cal.all(d.store).filter(i => ['booked', 'moved'].includes(i.status) && Date.parse(i.ends_at) > Date.now()).slice(0, 3), log: d.store.all('SELECT at, kind, text FROM run_log WHERE at>=? ORDER BY id DESC LIMIT 12', dayStart()) };
   },
   profile,
   resume: (d, id) => { const list = studio.all(d.store).map(r => ({ ...r, job: r.job_id ? d.store.get('SELECT title, company FROM job WHERE id=?', r.job_id) : null })), pick = id && list.some(r => r.id === id) ? id : list[0]?.id; return { list, current: pick ? scored(d, studio.get(d.store, pick)) : null, photo: !!photo.url(d), better: better(d), templates: studio.TEMPLATES, levels: studio.LEVELS, ready: P.contactReady(d.store) && P.counts(d.store).roles > 0 }; },
@@ -70,10 +72,16 @@ const SCREENS = {
   hunt: d => ({ ...hunt.board(d.store), criteria: hunt.criteria(d.store), sheet: career.sheet(d.store).filter(x => CRITERIA.includes(x.key)), daily: daily.build(d), ready: review.view(d.store), progress: d.progress.hunt || '', on: sources.list(d.store).filter(s => s.enabled_search && !s.locked).length }),
   job: (d, id) => { const j = hunt.one(d.store, id), app = j.application ? apply.list(d.store).find(a => a.id === j.application.id) : null; return { ...j, app, resume: app?.resumeId ? studio.get(d.store, app.resumeId) : studio.all(d.store).filter(r => r.job_id === id).map(r => studio.get(d.store, r.id))[0] || null }; },
   applications: d => ({ list: apply.list(d.store), autopilot: status(d), questions: questions.open(d.store), states: apply.STATES, sent: apply.SENT, cost: dash.cost(d.store, null, autopilot.quotaOf(d.ctx)) }),
-  application: (d, id) => { const a = apply.list(d.store).find(x => x.id === id); if (!a) throw new Error('That application is gone.'); return { ...a, history: apply.history(d.store, id), image: picture(d.applier.row(id).evidence_path), resume: a.resumeId ? studio.get(d.store, a.resumeId) : null, open: !!d.applier.page(id), questions: questions.open(d.store).filter(q => q.application_id === id), sentStates: apply.SENT, confirmed: d.applier.confirmed(id) || {} }; },
+  application: (d, id) => { const a = apply.list(d.store).find(x => x.id === id); if (!a) throw new Error('That application is gone.'); return { ...a, history: apply.history(d.store, id), image: picture(d.applier.row(id).evidence_path), resume: a.resumeId ? studio.get(d.store, a.resumeId) : null, open: !!d.applier.page(id), must: a.state === 'ready' ? d.applier.mustDo(id).map(l => l.label) : [], questions: questions.open(d.store).filter(q => q.application_id === id), sentStates: apply.SENT, confirmed: d.applier.confirmed(id) || {} }; },
+  monitor: d => ({ ...d.monitor.view(d), questions: questions.open(d.store), autopilot: status(d) }),
+  log: d => ({ list: monitor.log(d.store, f => !!f && fs.existsSync(f)), open: monitor.unfinished(d.store), today: localDay() }),
+  shot: (d, id) => { const a = d.store.get('SELECT a.evidence_path f, j.title, j.company FROM application a JOIN job j ON j.id=a.job_id WHERE a.id=?', String(id)); return { image: picture(a?.f), title: a ? `${a.title} at ${a.company}` : '' }; },
   answers: d => ({ rows: qa.rows(d.store).map(r => ({ ...r, job: r.context?.job_id ? d.store.get('SELECT title, company FROM job WHERE id=?', r.context.job_id) : null })), questions: questions.open(d.store) }),
-  inbox: d => ({ ...inbox.view(d.store), practice: d.practice, connected: d.practice || !!d.connector().mail, canSend: d.practice || d.connector().canSend }),
-  rules: d => ({ ...rules.all(d.ctx), connected: d.practice || !!d.connector().mail, canSend: d.practice || d.connector().canSend, calendar: d.practice || !!d.connector().cal }),
+  inbox: d => {
+    const c = d.practice ? null : d.connector(), box = c?.mail, s = d.ctx.settings(), all = c ? c.found.filter(f => f.mail).length : 1;
+    return { ...inbox.view(d.store), practice: d.practice, connected: d.practice || !!box, canSend: d.practice || !!c.canSend, canTrash: d.practice || !!c.canTrash, box: d.practice ? { label: 'Practice mailbox', address: 'you@practice.example', others: 0 } : box ? { label: box.label, address: s.mailAddress, others: all - 1 } : null, auto: s.mailAuto };
+  },
+  rules: d => ({ ...rules.all(d.ctx), lessons: queue.lessons(d.store), auto: d.ctx.settings().mailAuto, connected: d.practice || !!d.connector().mail, canSend: d.practice || d.connector().canSend, calendar: d.practice || !!d.connector().cal }),
   calendar: d => ({ list: Cal.all(d.store).filter(i => i.status !== 'live'), connected: d.practice || !!d.connector().cal }),
   prep: d => ({ interviews: Cal.all(d.store).filter(i => ['booked', 'moved', 'done'].includes(i.status)).map(i => ({ ...i, transcript: !!i.transcript_path })), past: prep.past(d.store), modes: prep.MODES, coach: d.coach.view() }),
   mock: (d, id) => prep.view(d.store, id),
@@ -108,10 +116,14 @@ const quick = {
   'job:status': (d, id, s) => hunt.setStatus(d.store, id, s), 'job:never': (d, company) => hunt.doNotApply(d.store, company, 'You asked'), 'job:manual': (d, j) => { if (!clean(j.title) || !clean(j.company)) throw new Error('Type the job title and the company.'); return hunt.addManual(d.ctx, j); },
   'hunt:stop': d => { d.stopHunt = true; },
   'apply:add': (d, id, creativity) => { const a = d.applier.add(id, { creativity }); d.autopilot.ask(a); d.kick?.(); return a; }, 'apply:later': (d, id) => d.applier.later(id), 'apply:skip': (d, id) => d.applier.later(id, 'skipped'), 'apply:again': (d, id) => { d.applier.set(id, 'queued'); d.autopilot.ask(id); d.kick?.(); }, 'apply:confirm': (d, id, given) => d.applier.confirm(id, given),
-  'apply:mark': (d, id) => d.applier.markSubmitted(id), 'apply:stage': (d, id, s) => apply.stage(d.store, id, s), 'apply:note': (d, id, t) => apply.note(d.store, id, t),
+  'apply:mark': (d, id) => d.applier.markSubmitted(id), 'monitor:close': (d, id) => { const e = d.monitor.page(id); if (!e) return; if (e.appId) d.applier.closePage(e.appId); else { for (const [k, h] of d.windows) if (h === e.h) d.windows.delete(k); e.h.close(); } }, 'apply:stage': (d, id, s) => apply.stage(d.store, id, s), 'apply:note': (d, id, t) => apply.note(d.store, id, t),
   'apply:letter': (d, id, text) => { const a = d.applier.row(id), job = hunt.getJob(d.store, a.job_id), bad = studio.letterIssues(d.store, text, job); if (bad.length) throw new Error(`${bad[0].why} Change it, or add it to your profile first.`); d.store.run('UPDATE application SET cover_letter=? WHERE id=?', String(text).slice(0, 8000), id); },
   'qa:save': (d, r) => qa.save(d.store, r), 'qa:remove': (d, id) => qa.remove(d.store, id), 'qa:import': (d, text) => qa.importAll(d.store, text),
-  'inbox:edit': (d, id, body) => inbox.edit(d.ctx, id, body), 'inbox:discard': (d, id) => inbox.discard(d.store, id), 'inbox:sent': (d, id) => inbox.markSent(d.ctx, id), 'mail:rule': (d, kind, x) => rules.save(d.ctx, kind, x || {}), 'mail:note': (d, t) => rules.saveNote(d.ctx, t), 'inbox:handled': (d, id) => d.store.run("UPDATE thread SET state='handled' WHERE id=?", id),
+  'inbox:edit': (d, id, body) => inbox.edit(d.ctx, id, body), 'inbox:sent': (d, id) => inbox.markSent(d.ctx, id),
+  // One click and it is done: the mailbox follows in the background, mail/queue.js.
+  'inbox:out': (d, id, body) => queue.send(d.ctx, id, { body }), 'inbox:skip': (d, id) => queue.skip(d.ctx, id), 'inbox:restore': (d, id) => queue.restore(d.ctx, id), 'inbox:empty': d => queue.empty(d.ctx), 'inbox:notJob': (d, id) => inbox.notJob(d.ctx, id),
+  'inbox:auto': (d, on) => { settings.set(d.live, 'mailAuto', !!on); return on ? queue.sweep(d.ctx) : 0; }, 'inbox:teach': (d, id, x) => queue.teach(d.ctx, id, x || {}), 'inbox:forget': (d, id) => queue.forget(d.store, id),
+  'mail:rule': (d, kind, x) => rules.save(d.ctx, kind, x || {}), 'mail:note': (d, t) => rules.saveNote(d.ctx, t),
   'calendar:outcome': (d, id, t) => Cal.outcome(d.store, id, t),
   'mock:start': (d, o) => prep.start(d.store, o),
   'coach:forget': (d, id) => coach.forget(d.store, id),
@@ -130,11 +142,11 @@ const work = {
   'career:next': ['interview', d => career.next(d.store, d.ctx.brain)], 'career:answer': ['interview', (d, id, text) => career.answer(d.store, d.ctx.brain, id, text)], 'career:skip': ['interview', (d, id, scope) => career.skip(d.store, d.ctx.brain, id, scope)],
   'routes:build': ['routes', d => { const r = review.view(d.store); if (!r.ready) throw new Error(r.why); const cache = settings.internal(d.live, 'blsCache'); return routes.build(d.store, d.ctx.brain, { cache }).finally(() => settings.setInternal(d.live, 'blsCache', cache)); }],
   'resume:master': ['resume', (d, template) => studio.makeMaster(d.ctx, { template })], 'resume:tailor': ['resume', (d, jobId, creativity) => studio.tailor(d.ctx, jobId, { creativity })], 'resume:recheck': ['files', (d, id) => studio.recheck(d.ctx, id)], 'resume:export': ['files', (d, id) => studio.exportFiles(d.ctx, id)],
-  'boards:open': ['site', (d, id, page) => boards.open(d.ctx, id, page)], 'boards:check': ['site', (d, id) => boards.check(d.ctx, id)], 'boards:write': ['site', (d, id) => boards.write(d.ctx, id)], 'boards:fill': ['site', (d, id) => boards.fill(d.ctx, id)],
+  'monitor:show': ['show', async (d, id) => { const e = d.monitor.page(id); if (!e) throw new Error('That page is closed.'); return { front: await e.h.show('Here') !== false, tab: e.h.mine || '' }; }], 'boards:open': ['site', (d, id, page) => boards.open(d.ctx, id, page)], 'boards:check': ['site', (d, id) => boards.check(d.ctx, id)], 'boards:write': ['site', (d, id) => boards.write(d.ctx, id)], 'boards:fill': ['site', (d, id) => boards.fill(d.ctx, id)],
   'hunt:run': ['hunt', async (d, query) => { d.stopHunt = false; try { return await hunt.hunt(d.ctx, { query }); } finally { d.progress.hunt = ''; } }],
   'job:link': ['hunt', (d, url) => hunt.addLink(d.ctx, url)], 'job:read': ['hunt', (d, id) => hunt.scoreByAi(d.ctx, [id])],
   'apply:prepare': ['apply', async (d, id) => { const r = await d.autopilot.work(id, { resumePage: !!d.applier.page(id) }); if (r.error) throw new Error(r.error); return r; }], 'apply:submit': ['send', (d, id) => d.applier.submit(id)], 'apply:show': ['show', (d, id) => d.applier.show(id)], 'apply:makeLetter': ['letter', async (d, id) => { const a = d.applier.row(id), t = await studio.letter(d.ctx, a.job_id); d.store.run('UPDATE application SET cover_letter=? WHERE id=?', t, id); return t; }],
-  'inbox:check': ['inbox', d => inbox.check(d.ctx)], 'inbox:paste': ['inbox', (d, t) => inbox.paste(d.ctx, t)], 'inbox:draft': ['inbox', (d, id, hint) => inbox.draft(d.ctx, id, { hint })], 'inbox:send': ['send mail', (d, id) => inbox.send(d.ctx, id)],
+  'inbox:check': ['inbox', d => inbox.check(d.ctx)], 'inbox:paste': ['inbox', (d, t) => inbox.paste(d.ctx, t)], 'inbox:draft': ['inbox', (d, id, hint) => inbox.draft(d.ctx, id, { hint })], 'inbox:asDraft': ['inbox', (d, id) => inbox.deliver(d.ctx, id, { asDraft: true })], 'inbox:job': ['inbox', (d, id) => inbox.isJob(d.ctx, id)],
   'calendar:book': ['calendar', (d, x) => Cal.book(d.ctx, x)], 'calendar:cancel': ['calendar', (d, id) => Cal.cancel(d.ctx, id)], 'calendar:thanks': ['calendar', (d, id) => dash.thankYous(d.ctx, id)],
   'prep:pack': ['prep', (d, x) => prep.pack(d.ctx, x)], 'mock:answer': ['mock', (d, id, t) => prep.answer(d.ctx, id, t)], 'mock:finish': ['mock', (d, id) => prep.finish(d.ctx, id)], 'coach:analyse': ['review', (d, id) => coach.analyse(d.ctx, id)],
   'follow:draft': ['follow', d => dash.draftFollowUps(d.ctx)], 'offer:negotiate': ['offer', (d, id, ask) => offers.negotiate(d.ctx, id, ask)],

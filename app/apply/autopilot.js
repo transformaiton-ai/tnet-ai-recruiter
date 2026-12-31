@@ -70,6 +70,15 @@ class Autopilot {
   }
   // Applications the user asked for or answered go first, also when Autopilot is off.
   ask(id) { if (!this.asked.includes(id)) this.asked.push(id); }
+  // Work that was cut short goes on where it stopped, before anything else.
+  back(id) { this.asked = [id, ...this.asked.filter(x => x !== id)]; }
+  // Why an application in line is not being worked on right now, in the user's words.
+  whyWaits(a) {
+    const stop = this.gate(), ok = siteOk(this.ctx, a.source_id); if (!ok.ok) return ok.reason;
+    if (stop === 'Paused') return 'All work is paused.'; if (stop && stop !== 'Working') return stop;
+    if (Date.now() < this.holdUntil) return `${this.holdWhy}. Alo tries again at ${new Date(this.holdUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`;
+    return stop === 'Working' ? 'Its turn comes after the one Alo is on.' : Date.now() < this.nextAt ? `Starts at ${new Date(this.nextAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : 'Starts in a moment.';
+  }
   gate(at = new Date()) {
     const { store } = this.ctx, s = this.ctx.settings(), limit = store.setting('limitUntil', '');
     if (s.paused) return 'Paused'; if (this.applier.running) return 'Working';
@@ -84,7 +93,8 @@ class Autopilot {
     if (Date.now() < this.holdUntil) { this.status = this.holdWhy; return null; }
     while (this.asked.length) { const id = this.asked.shift(); if (store.get("SELECT 1 x FROM application WHERE id=? AND state='queued'", id)) return { id, o: { resumePage: !!this.applier.page(id) } }; }
     // The approved list needs neither Autopilot nor its hours: the user just pressed the button.
-    const line = store.all("SELECT id, source_id FROM application WHERE state='queued' AND approved>0 ORDER BY created_at, rowid").find(a => siteOk(this.ctx, a.source_id).ok);
+    // Neither does one that was started before and stopped in the middle: nothing is left lying in the line.
+    const line = store.all("SELECT id, source_id FROM application WHERE state='queued' ORDER BY approved>0 DESC, created_at, rowid").find(a => siteOk(this.ctx, a.source_id).ok);
     if (line) { if (Date.now() < this.nextAt) { this.status = 'Working through your list'; return null; } return { id: line.id }; }
     const quota = quotaOf(this.ctx), idle = why => { this.status = why; this.finish(); return null; };
     if (!s.autopilot && !force) return idle('Off');
@@ -105,6 +115,7 @@ class Autopilot {
       const r = await this.applier.prepare(id, o); this.fails[app.source_id] = 0; this.again = 0; this.pace(app, own); return { id, state: r };
     } catch (e) {
       // Chrome or the plan can't be reached. Nothing is wrong with the job, so the whole line waits.
+      if (e.again || WAITS.has(e.kind)) this.back(id);
       if (e.again && (this.again = (this.again || 0) + 1) <= 3) { this.nextAt = Date.now() + 2000; return { id, state: 'queued' }; } // Claude stopped in the middle; a new run goes on
       if (WAITS.has(e.kind) && e.kind !== 'limit') { this.holdUntil = Date.now() + 10 * 60000; this.holdWhy = e.kind === 'chrome' ? 'Waiting for your Chrome' : 'Waiting for your plan'; this.held = e.message; this.ctx.notify?.('held', { text: e.message, chrome: e.kind === 'chrome' }); return { id, state: 'queued', held: e.message }; }
       if (e.kind === 'limit') { this.ctx.store.saveSetting('limitUntil', new Date(Date.now() + 30 * 60000).toISOString()); this.ctx.notify?.('limit', { text: 'Your plan’s limit is reached. I’ll continue when it resets.' }); return { id, state: 'queued', limit: true }; }

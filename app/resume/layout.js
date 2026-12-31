@@ -35,6 +35,9 @@ function layout(content, profile) {
 }
 const plain = blocks => blocks.map(b => (b.t === 'skills' && b.label ? `${b.label}: ${b.text}` : b.right ? `${b.text}\t${b.right}` : b.text)).join('\n');
 
+// The resume as plain text for an email, with headings and dashes that survive every mail program.
+const asText = blocks => blocks.map(b => (b.t === 'heading' ? `\n${b.text.toUpperCase()}` : b.t === 'bullet' ? `- ${b.text}` : b.t === 'role' ? `\n${[b.text, b.right].filter(Boolean).join(', ')}` : b.t === 'skills' && b.label ? `${b.label}: ${b.text}` : b.text)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
 const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function html(blocks, template = 'classic', { title = 'Resume', photo = '' } = {}) {
   const t = TEMPLATES[template] || TEMPLATES.classic;
@@ -60,4 +63,4 @@ function letterHtml(letter, profile, template) {
   const c = profile.contact, blocks = [{ t: 'name', text: [c.first_name, c.last_name].filter(Boolean).join(' ') }, { t: 'contact', text: [c.phone, c.email].filter(Boolean).join(' | ') }];
   return html(blocks, template, { title: 'Cover letter' }).replace('</body>', `<div style="margin-top:20pt">${letter.split(/\n{2,}/).map(p => `<p style="margin-bottom:9pt">${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}</div></body>`);
 }
-module.exports = { TEMPLATES, layout, plain, html, letterHtml };
+module.exports = { TEMPLATES, layout, plain, asText, html, letterHtml };
