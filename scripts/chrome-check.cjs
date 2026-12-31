@@ -1,6 +1,6 @@
 // Applies on the practice site through the real Chrome of whoever runs this: the app is real, Claude and
 // the Claude extension are real, the other AI answers are scripted. It uses a little of the Claude plan.
-//   <runtime>/electron.exe scripts/chrome-check.cjs <empty folder> [--jobs=pelican-qa-analyst,daylight-sdet | --jobs=all, about 15 minutes] [--chrome="Browser 1" when two Chromes are connected]
+//   <runtime>/electron.exe scripts/chrome-check.cjs <empty folder> [--jobs=pelican-qa-analyst,daylight-sdet | --jobs=all, about 15 minutes] [--linkedin: only the pretend LinkedIn page] [--chrome="Browser 1" when two Chromes are connected]
 const path = require('node:path');
 const fs = require('node:fs');
 const out = path.resolve(process.argv[2]), only = (process.argv.find(a => a.startsWith('--jobs=')) || '--jobs=pelican-qa-analyst,daylight-sdet').slice(7).split(',');
@@ -9,6 +9,7 @@ const { app, BrowserWindow } = require('electron');
 require('../app/ai').think = require('./fake-ai.cjs').think;
 const wait = ms => new Promise(r => setTimeout(r, ms)), T0 = Date.now(), say = (...a) => console.log(((Date.now() - T0) / 1000).toFixed(0).padStart(4) + 's', ...a);
 setTimeout(() => { say('FAIL timed out'); app.exit(1); }, (only[0] === 'all' ? 28 : 9) * 60000).unref();
+const { PracticeServer } = require('../app/practice/server'); let site; { const reset = PracticeServer.prototype.reset; PracticeServer.prototype.reset = function () { site = this; return reset.call(this); }; }
 require('../app/main.js');
 app.whenReady().then(async () => {
   let w; for (let i = 0; i < 80 && !(w = BrowserWindow.getAllWindows().find(x => /index\.html/.test(x.webContents.getURL()))); i++) await wait(100);
@@ -20,6 +21,13 @@ app.whenReady().then(async () => {
   const seen = async () => { await call('chrome:test').catch(e => say('Test my Chrome said:', e.message)); return (await call('state')).chrome.test; }; let first = await seen(); say('connected:', JSON.stringify(first.list.map(x => [x.name, x.here])));
   if (!first.ok) { const named = (process.argv.find(a => a.startsWith('--chrome=')) || '').slice(9), mine = first.list.find(x => (named ? x.name === named : x.here)); if (!mine) throw new Error('Say with --chrome= which one is on this computer.'); say('choosing', mine.name); await call('settings:set', 'chromeDevice', mine.id); first = await seen(); if (!first.ok) throw new Error(first.error); }
   const t = first; say('Test my Chrome:', t.ok ? 'works' : 'does not work');
+  if (process.argv.includes('--linkedin')) {
+    const li = () => data('linkedin'), log = async () => { const x = (await li()).doing; if (x.now && x.now !== last2) { last2 = x.now; say(x.now); } }; let last2 = ''; const timer = setInterval(() => log().catch(() => {}), 700);
+    say('letters read:', await call('work', 'linkedin:scan')); const p = (await li()).page; say('jobs', p.view.jobs.length, 'skills', p.view.skills.length, 'picture', p.picture, 'score', (await li()).score.score);
+    await call('work', 'linkedin:suggest', {}); let head = false; for (const t of (await li()).tips.filter(x => x.part !== 'other')) { if (t.part === 'headline' && head) continue; head ||= t.part === 'headline'; await call('do', 'linkedin:approve', t.id, t.better); }
+    say('saving:', JSON.stringify(await call('work', 'linkedin:save'))); clearInterval(timer); const end = await li(); for (const t of end.tips.filter(x => x.part !== 'other')) say(t.label, t.state, t.problem || ''); say('score', end.score.score, 'on the page', JSON.stringify({ ...site.member, jobs: site.member.jobs.map(j => j.text) }));
+    const ok = end.tips.filter(t => t.state === 'saved').length === 4 && !site.member.told; await wait(4000); say('tabs still open:', (await data('monitor')).tabs); say(ok ? 'done' : 'FAIL not everything was saved'); return app.exit(ok ? 0 : 1);
+  }
   await call('work', 'hunt:run'); const list = (await data('hunt')).daily.jobs, mine = list.filter(j => only[0] === 'all' || only.some(id => j.url?.includes(id) || j.apply_url?.includes(id))); say('list', list.length, 'chosen', mine.map(j => j.company).join(', '));
   for (const j of list.filter(x => !mine.includes(x))) await call('do', 'daily:remove', j.id);
   await call('do', 'daily:approve', { send: true }); let last = '';

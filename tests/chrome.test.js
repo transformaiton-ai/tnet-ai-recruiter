@@ -37,6 +37,15 @@ test('steps run in Chrome one after the other, and Claude never sees what a page
   assert.equal(f.log.seen.filter(x => /which the user approved/.test(x)).length, 1, 'only the real Send is called approved'); assert.ok(f.log.calls.some(([n, i]) => n === 'navigate' && i.url === 'http://127.0.0.1:1/x' && i.tabId === 7));
   h.close(); const two = new ChromeHands({ bridge, practice: true }); await two.open('http://127.0.0.1:1/y'); assert.equal(two.tab, 7, 'the same tab is used for the next application'); assert.equal(f.log.runs, 1); two.close(); await bridge.end(); assert.deepEqual([...f.log.open], [], 'no tab stays open'); assert.equal(two.alive, false);
 });
+test('when Claude refuses a step, that counts: no pushing, no new run, and the user reads why', async t => {
+  const stops = []; let runs = 0; const runAgent = o => {
+    runs++; const [, pipe, key] = o.settings.hooks.PreToolUse[0].hooks[0].args, hook = m => new Promise((ok, no) => { let b = ''; const s = net.connect(pipe); s.on('connect', () => s.write(JSON.stringify({ key, ...m }) + '\n')); s.on('data', d => { b += d; }); s.on('end', () => ok(b ? JSON.parse(b) : null)); s.on('error', no); });
+    const job = (async () => { let next = 'tabs_context_mcp'; for (;;) {
+      const pre = (await hook({ event: 'PreToolUse', tool: T + next }))?.hookSpecificOutput; let told = pre.permissionDecisionReason; if (pre.permissionDecision !== 'deny') told = (await hook({ event: 'PostToolUse', tool: T + next, result: [{ type: 'text', text: next === 'tabs_context_mcp' ? '{"availableTabs":[{"tabId":7,"title":"New Tab","url":"chrome://newtab/"}],"tabGroupId":1}' : 'Navigated' }] })).hookSpecificOutput.updatedMCPToolOutput[0].text;
+      if (/About text/.test(told)) { stops.push(await hook({ event: 'Stop', said: 'NO: this changes a public page.' })); return {}; } next = told.match(/call (\w+), to/)[1]; } })(); job.stop = () => {}; return job; };
+  const h = new ChromeHands({ bridge: new Bridge({ dir: tempDir(t), runAgent }), practice: true }); await h.open('http://127.0.0.1:1/in/me/'); const e = await h.call('put', 'a', 'about', 'New text').catch(x => x);
+  assert.match(e.message, /did not want to do this step in your Chrome: this changes a public page\./); assert.ok(!e.again && !e.kind); assert.deepEqual(stops, [null]); assert.equal(runs, 1); assert.equal(h.alive, false);
+});
 test('an application that waits keeps its tab, and the next one gets its own', async t => {
   const f = fakeClaude({ page: () => ({ v: packed }) }), bridge = new Bridge({ dir: tempDir(t), runAgent: f.runAgent }), a = new ChromeHands({ bridge, practice: true }), b = new ChromeHands({ bridge, practice: true });
   await a.open('http://127.0.0.1:1/a'); await b.open('http://127.0.0.1:1/b'); assert.deepEqual([a.tab, b.tab], [7, 8]); assert.equal((await b.read()).flags.password, true); assert.equal((await b.read()).flags.captcha, false); b.close(); const c = new ChromeHands({ bridge, practice: true }); await c.open('http://127.0.0.1:1/c'); assert.equal(c.tab, 8); a.close(); c.close(); await bridge.end(); assert.deepEqual([...f.log.open], []);

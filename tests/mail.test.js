@@ -196,3 +196,9 @@ test('no interview is proposed on a US holiday', () => {
   for (const d of [[2026, 11, 28], [2026, 10, 25], [2027, 4, 24], [2027, 8, 13], [2026, 10, 20]]) assert.ok(!T.holiday(new Date(...d)), d.join('-'));
   const slots = T.freeSlots({ now: new Date(2026, 11, 23, 9), count: 3 }); assert.equal(slots.length, 3); assert.ok(slots.every(s => new Date(s.start) >= new Date(2026, 11, 28)));
 });
+
+test('a mailbox with more than 12 new job emails is read to the end, newest first', async t => {
+  const { ctx } = setup(t), all = Array.from({ length: 29 }, (_, i) => ({ id: 'm' + i, thread: 't' + i, from: `Ann <ann@firm${i}.example>`, subject: 'Your application', at: new Date(Date.UTC(2026, 11, 30, 12) - i * 3600e3).toISOString(), body: 'We got your application. Thank you.' })), asked = [];
+  ctx.mail = async () => ({ address: 'sam@example.com', skipped: [], fetch: async (_since, o) => { asked.push(o.before || ''); return all.filter(m => !o.before || m.at < o.before).slice(0, 12); } });
+  assert.equal((await inbox.check(ctx)).added, 29); assert.deepEqual(asked, ['', all[11].at, all[23].at]); assert.equal(ctx.store.get("SELECT COUNT(*) n FROM message WHERE provider_id LIKE 'm%'").n, 29);
+});

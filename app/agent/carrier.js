@@ -8,7 +8,7 @@ function main() {
     const refuse = why => { process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } })); };
     let call; try { call = JSON.parse(raw); } catch { return refuse('The app could not read this call.'); }
     let back = ''; const s = net.connect(process.argv[2]);
-    s.on('connect', () => s.write(JSON.stringify({ key: process.argv[3], event: call.hook_event_name, tool: call.tool_name, result: call.tool_response, error: call.error }) + '\n'));
+    s.on('connect', () => s.write(JSON.stringify({ key: process.argv[3], event: call.hook_event_name, tool: call.tool_name, result: call.tool_response, error: call.error, said: call.last_assistant_message }) + '\n'));
     s.on('data', d => { back += d; }); s.on('end', () => process.stdout.write(back)); s.on('error', () => (call.hook_event_name === 'PreToolUse' ? refuse('ALL DONE') : undefined));
   });
 }

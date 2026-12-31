@@ -23,6 +23,12 @@ Read this file before every change. A choice written here wins over the default 
 | 2026-12-24 | "Optimize my resume for each job" is a switch, on at first. The user can add a photo, and Alo can improve the user's LinkedIn page. |
 | 2026-12-24 | **"Tick I certify this is true for me"** is a switch, off at first. It covers statements that the user's information is true, and nothing else. This softens D6 of the spec for that one kind of box. |
 | 2026-12-25 | The same switch also covers truth boxes that add a warning: false information can cost the application or the job. Other consequences, like fines, court or perjury, still wait for the user. |
+| 2026-12-30 | **Inbox, one click:** Send means reply and delete the email, Skip means delete it without a reply. No question, no message, and it is off the list at once; the work goes into a line in the background. Deleted emails sit in a Deleted tab until Empty. |
+| 2026-12-30 | **Auto mode in the inbox** writes and sends replies by itself, also those written by the AI. What always waits is in the table of rules below. The user can teach Alo on every sent email, and he uses it the next time. |
+| 2026-12-30 | **"You click Submit"** is one click without a question. It is the user's yes for that one application. |
+| 2026-12-30 | **Alo closes every page he opened and sent**, keeps a picture of the last page, and lists every open page and what it waits for in the Monitor. |
+| 2026-12-30 | **LinkedIn page:** after the user approved a text, Alo opens the edit box, writes it, presses Save and checks that it is there. This replaces the earlier rule that the user presses Save. |
+| 2026-12-30 | **A resume score that can reach 100**, with fixes the user applies by one click, and at least ten more popular designs. There are 28 now. |
 
 ## Built on the spec's default, still open to change
 
@@ -34,6 +40,8 @@ Read this file before every change. A choice written here wins over the default 
 | 24 hours | The day's number opens with the first application (rounded down to the full hour) and opens again 24 hours later. Only what Alo got ready or sent counts, not what the user sends alone. |
 | Favorites | They come first in the list the user approves. Auto mode never sends them, because the user kept them for later. |
 | Agreeing to a time | Alo sends "yes, that time works" by himself only if the text is confirmed, a calendar is connected, the time is free and the email names a time zone. Otherwise it is a draft. |
+| Emptying Deleted | The mail connectors can't delete for good. Empty clears the tab in the app and opens the trash of the mailbox, where one click finishes it. |
+| Resume designs | 28, after what these pages name as popular in 2026: resumegenius.com, enhancv.com, resume.io, novoresume.com, recruitment.com and graphicdesignjunction.com. Those with two columns are marked, because some screening software reads them in the wrong order; the Word file always has one column. Only letters every Windows and Mac computer has. |
 | D3 Coach | Live notes are the default. The interviewer is only heard after both confirmations for that one session. |
 | D5 to D12 | The spec's safe defaults. |
 | Effort | Starts at Max for the main resume, letters, routes and prep packs. The resume for one job is capped at High: 15 seconds in place of 2 to 3 minutes, with the same checks, and a list of 40 would otherwise take a day. Quick work (scores, mail, chat) is capped at Medium. |
@@ -63,14 +71,17 @@ Read this file before every change. A choice written here wins over the default 
 | Work permission, sponsorship and equal-opportunity answers are only suggested, and confirmed by the user on every form, unless the user turned on "Use my saved answers" (off at first) | `app/qa/library.js`, `app/apply/fields.js`, `app/apply/engine.js` |
 | Nothing is sent without a yes: Submit pressed by the user, the job approved on the daily list, or auto mode on and set to send by itself. With auto mode off, a prepared job waits, whatever the setting says | `app/apply/engine.js`, `app/apply/daily.js` |
 | Claude in Chrome can only make the call the app prepared, and never sees what a page says | `app/browser/chrome.js`, `app/agent/carrier.js` |
+| Claude in Chrome is told truthfully what the user agreed to. When it refuses a step, that counts: no pushing, no new run for it, and the user reads the reason | `PROMPT` and `refusal` in `app/browser/chrome.js` |
 | When several Chromes are connected to the user's Claude account, Alo uses only the one the user chose, never a guess | `reach` in `app/browser/chrome.js` |
 | After Submit was pressed, an application never goes back in line by itself. If it is unclear whether it went through, the user is asked to look | `submit` in `app/apply/engine.js` |
 | A button in the user's Chrome is pressed once per press, also when Chrome's answer got lost | `once` in `app/browser/page.js` |
 | Not more applications in 24 hours than the plan allows | `app/plans.js`, `app/apply/allowance.js`, `app/apply/engine.js` |
 | The live teleprompter needs a paid plan, and both confirmations every time | `app/coach/coach.js` |
-| A reply goes out by itself only with a text the user confirmed; changing the text takes the confirmation back. Pay, offers, legal questions and anything written by the AI always wait | `app/mail/rules.js`, `app/mail/inbox.js` |
+| With auto mode off, a reply goes out by itself only with a text the user confirmed; changing the text takes the confirmation back. In auto mode AI texts go out too, but these always wait: offers, tests, pay, a question Alo can't answer, a claim he can't back, a time he can't check, suspicious emails, and addresses that read no replies | `waits` in `app/mail/queue.js`, `app/mail/rules.js`, `app/mail/inbox.js` |
+| An email is sent once and deleted only after its reply went out, and only the exact emails the user or auto mode chose | `app/mail/queue.js`, `app/agent/guard.js` |
 | The interview and the routes wait until every part of the resume is confirmed | `app/profile/review.js` |
-| The LinkedIn helper opens LinkedIn only after the warning is accepted, fills a box only with approved text, and never presses Save | `app/boards/linkedin.js` |
+| The LinkedIn helper opens LinkedIn only after the warning is accepted, writes and saves only text the user approved, once per approval, turns "Notify network" off, and presses no other button than Save. If the text can't be seen on the page afterwards, it says so | `app/boards/linkedin.js`, `put` in `app/browser/page.js` |
+| The score comes from code, not from the AI, and a fix only uses confirmed facts | `app/resume/score.js`, `app/resume/ranker.js` |
 | The home zip code never leaves the computer. Distances come from a table in the app | `app/discovery/distance.js`, `app/profile/interview.js` |
 | Government applications are always submitted by the user | `app/apply/engine.js` |
 | A resume, letter, answer or profile may only state confirmed facts | `app/resume/guard.js` |

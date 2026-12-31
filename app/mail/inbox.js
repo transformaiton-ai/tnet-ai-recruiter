@@ -168,7 +168,11 @@ async function paste(ctx, text) {
 }
 async function check(ctx) {
   const { store } = ctx, box = await ctx.mail(), last = store.setting('mailSince', ''), since = last || new Date(Date.now() - 14 * 86400e3).toISOString(), started = now(), known = Object.entries(senders(store)), of = is => known.filter(([, v]) => v === is).map(([a]) => a).slice(-20);
-  const got = await box.fetch(since, { always: of('job'), never: of('not') }); if (box.address) ctx.mailAddress?.(box.address); const r = await ingest(ctx, got); leave(store, box.skipped || []);
+  // One look brings 12 emails, newest first. When it is full, there may be older ones, so he looks again.
+  let r = null, before = ''; for (let n = 0; n < 4; n++) {
+    const got = await box.fetch(since, { always: of('job'), never: of('not'), before }); if (box.address) ctx.mailAddress?.(box.address); const x = await ingest(ctx, got); r = r ? { ...x, added: r.added + x.added, threads: [...r.threads, ...x.threads] } : x; leave(store, box.skipped || []);
+    const oldest = got.map(m => m.at).sort()[0]; if (got.length < 12 || !oldest || oldest === before) break; before = oldest;
+  }
   store.saveSetting('mailSince', new Date(Date.parse(started) - 3600e3).toISOString()); store.saveSetting('mailChecked', started); return r;
 }
 // What was not taken for job mail, by sender and subject only, so the user can see what was left out.

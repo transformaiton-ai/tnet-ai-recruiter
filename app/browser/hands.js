@@ -37,7 +37,7 @@ class Hands {
     if (!this.alive) throw new Error('Alo’s browser window was closed.');
     return limit(this.win.webContents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `window.__tnetKit=window.__tnetKit||${SOURCE};${code}` }]), 20000, 'The page stopped answering.');
   }
-  async call(name, ...args) { if (name === 'member') return (await this.js('window.__tnetKit.member()')).join(''); return this.js(`window.__tnetKit.${name}(${args.map(a => JSON.stringify(a ?? null)).join(',')})`); }
+  async call(name, ...args) { if (name === 'member') return (await this.js(`window.__tnetKit.member(${Number(args[0]) || 280})`)).join(''); return this.js(`window.__tnetKit.${name}(${args.map(a => JSON.stringify(a ?? null)).join(',')})`); }
 
   async open(url) {
     if (!this.allowed(url)) throw new Error('Only secure web pages (https) can be opened.'); this.tell('Opening the page');
@@ -95,7 +95,8 @@ class Hands {
   }
   // A picture of the whole page, as proof of what was filled in.
   async shot() {
-    const plain = async () => (await this.win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toJPEG(75);
+    // A hidden window may not paint for a long time, and then this call never answers. So it is asked to paint, and asked again.
+    const plain = async (n = 0) => { this.win.webContents.invalidate(); try { return (await limit(this.win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true }), 4000, 'No picture.')).toJPEG(75); } catch (e) { if (n || !this.alive) throw e; return plain(1); } };
     if (!this.win.isVisible() || this.win.isMinimized()) return plain(); // a hidden window never answers the full-page call
     try {
       return await this.cdp(async send => { const { cssContentSize: s } = await send('Page.getLayoutMetrics'); const r = await send('Page.captureScreenshot', { format: 'jpeg', quality: 72, captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.min(1400, s.width), height: Math.min(6000, s.height), scale: 1 } }); return Buffer.from(r.data, 'base64'); });

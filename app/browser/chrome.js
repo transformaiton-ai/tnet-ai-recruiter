@@ -22,6 +22,8 @@ How it works, so nothing here surprises you:
 - Before a call runs, the app's hook on this computer puts the real input in: the address, the tab, the script. What you send is only a placeholder, so send exactly the short form below. It is meant to look the same every time.
 - After a call, the hook keeps the web page's answer for the app and gives you one line instead: which step is done, and which tool comes next and what for. You never see what a page says. That is on purpose: no web page can give you instructions this way.
 - What the user agreed to in the app: it fills in application forms with their own confirmed details, attaches the resume and the cover letter it made for that job, and sends an application only after they approved it there. The app stops by itself at sign-ins, passwords, robot checks and signatures and leaves those to the user, so you are never asked to do them.
+- On their own LinkedIn page: the user read a warning in the app that LinkedIn does not allow tools there, and accepted it. The app reads their page. It changes a text there only after the user saw that exact text in the app and approved it, one by one. It never posts, writes to anyone or changes anything else. On the practice site the page is a pretend one and only the app's own test copy changes.
+- If a step is not covered by this, or you have another reason not to do it, don't make the call. Answer NO and the reason in one line. The app tells the user, and does not ask you again.
 - One job application takes 10 to 30 steps, and the app may do many in a row, with pauses of minutes in between. The same tool several times in a row is normal. The step number shows that it goes on.
 
 The calls, always with these placeholders:
@@ -44,7 +46,9 @@ const MANY = /multiple (chrome )?browsers|more than one (chrome|browser)|none ha
 const PICK = 'More than one Chrome is connected to your Claude account. In Settings, under Where Alo applies, press Test my Chrome and choose the one Alo may use.';
 const PICKED_GONE = 'The Chrome you chose for Alo is not connected. Open it, or choose another one in Settings, under Where Alo applies.';
 // Why a run is over. When Claude simply stopped, a new run can go on right away: "again".
-const reason = run => (run.error && run.error.kind !== 'turns' ? (['limit', 'auth', 'missing'].includes(run.error.kind) ? run.error : notThere()) : Object.assign(notThere(), { again: true }));
+const reason = run => (run.no ? new Error(`Claude did not want to do this step in your Chrome: ${run.no}`) : run.error && run.error.kind !== 'turns' ? (['limit', 'auth', 'missing'].includes(run.error.kind) ? run.error : notThere()) : Object.assign(notThere(), { again: true }));
+// Claude may refuse a step. That counts: nobody talks it into it, and no new run is started for it.
+const refusal = t => String(t || '').trim().match(/^\W*no\b[\s:.,–—-]*([^]*)/i)?.[1]?.replace(/\s+/g, ' ').trim().slice(0, 200);
 
 const ids = l => [...l.join('\n').matchAll(/tab ?id"?:? ?(\d+)/gi)].map(m => Number(m[1]));
 
@@ -109,7 +113,8 @@ class Bridge {
     await this.next(run); const w = run.want;
     const tell = was + (w ? `Step ${w.n}: call ${w.tool}, to ${w.what}. Send its placeholder, the app fills in the rest.` : 'ALL DONE');
     // It may stop when the app is done. If it wants to stop earlier it is reminded a few times, and then let go: a new run goes on.
-    if (m.event === 'Stop') return w && ++run.nudged <= 4 ? { decision: 'block', reason: `You are not finished: the app has another step for you, and the user’s application waits for it. Write nothing, only make the call. ${tell}` } : null;
+    if (m.event === 'Stop' && w) { const no = refusal(m.said ?? run.said); if (no !== undefined) { run.no = no || 'it gave no reason.'; return null; } }
+    if (m.event === 'Stop') return w && ++run.nudged <= 4 ? { decision: 'block', reason: `You are not finished: the app has another step for you, and the user’s application waits for it. Make the call, or answer NO and the reason if you have one against it. ${tell}` } : null;
     if (!pre) return m.event === 'PostToolUse' ? { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedMCPToolOutput: [{ type: 'text', text: tell }] } } : { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: tell } };
     if (!w || w.tool !== tool || w.sent) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: tell } };
     w.sent = true; run.nudged = 0; return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: w.input } };
@@ -142,6 +147,7 @@ class Bridge {
 // how it went, or does it now if it never ran.
 const LET_GO = /Failed to execute JavaScript|not attached|detached|Cannot access a chrome-extension/i, NO = /permission|not allowed|\btab\b.{0,60}(not found|no longer|closed|invalid|doesn.t exist|not in)|no tab with/i;
 let press = 0, count = 0;
+const NAMES = { headline: 'headline', about: 'About text', job: 'job description', skill: 'skill' };
 
 // Undoes pack() from page.js. Chrome blanks out anything called "password", so flags travel as plain words.
 function unpack(p) {
@@ -217,10 +223,9 @@ class ChromeHands {
   // What boards/ asks a page. The last two change the user's own LinkedIn page, and only with a text they approved.
   async call(name, arg, ...more) {
     if (name === 'signedOut') return (await this.js('return {out:K.signedOut()}', { what: `see whether the user is signed in on ${this.host}` })).out;
-    if (name === 'grow') return this.js(`return K.grow(${Number(arg) || 280})`, { what: 'scroll through the user\'s own page' });
-    if (name === 'member') return (await this.js('return K.member()', { what: `read the user's own page on ${this.host}` })).join('');
-    if (name === 'tap') return this.js(`return K.tap(${JSON.stringify(arg)},${more.map(x => JSON.stringify(x)).join(',')})`, { what: 'open the edit box on the user\'s own LinkedIn page' });
-    if (name === 'put') return this.js(`return K.put(${JSON.stringify(arg)},${more.map(x => JSON.stringify(x)).join(',')},AGAIN)`, { what: 'write the text the user approved in the app into their own LinkedIn page and press Save' });
+    if (name === 'member') return (await this.js(`return K.member(${Number(arg) || 280})`, { what: `read the user's own page on ${this.host}` })).join('');
+    if (name === 'tap') return this.js(`return K.tap(${JSON.stringify(arg)},${more.map(x => JSON.stringify(x)).join(',')})`, { what: `open the edit box for the ${NAMES[more[0]] || 'text'} on the user's own LinkedIn page (${this.host}), for a new text the user approved in the app` });
+    if (name === 'put') return this.js(`return K.put(${JSON.stringify(arg)},${more.map(x => JSON.stringify(x)).join(',')},AGAIN)`, { what: `write the ${NAMES[more[0]] || 'text'} the user approved in the app into that box on their own page (${this.host}) and press Save` });
     if (name === 'links') return (await this.js(`return K.cards(${JSON.stringify(arg)})`, { what: `read the list of jobs on ${this.host}` })).map(x => { const [url, title, ...lines] = x.split('\n'); return { url, title, lines }; });
     throw new Error('Unknown question.');
   }

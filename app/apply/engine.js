@@ -337,9 +337,10 @@ class Applier {
   // "who" pressed Submit: Alo, or the user on the page. The last page is kept as a picture, and its tab closed.
   async sent(id, page, h = this.page(id), who = '', words = '') {
     const app = this.row(id), job = hunt.getJob(this.store, app.job_id), number = page.text.match(/(?:confirmation|reference|application)(?: (?:number|id|code|#))?\s*[:#]?\s*([A-Z]{0,5}-?[A-Z0-9]*\d[A-Z0-9-]{3,})/i)?.[1] || '';
-    const dir = path.join(this.ctx.dir, 'jobs', job.id), file = path.join(dir, 'confirmation.jpg'); fs.mkdirSync(dir, { recursive: true }); try { if (h?.alive) { await h.thanks?.(SENT_TEXT.source); fs.writeFileSync(file, await h.shot()); } } catch (e) { this.event(id, 'no_picture', e.message); }
-    this.set(id, 'submitted', { submitted_at: now(), confirmation: words || number || clean(page.text.match(SENT_TEXT)?.[0] || 'Confirmed by the site', 120), evidence_path: fs.existsSync(file) ? file : app.evidence_path, mode: who || app.mode || 'review' });
+    // It went through, so that is saved first. The picture comes after: nothing that goes wrong with it may leave a sent application open.
+    this.set(id, 'submitted', { submitted_at: now(), confirmation: words || number || clean(page.text.match(SENT_TEXT)?.[0] || 'Confirmed by the site', 120), mode: who || app.mode || 'review' });
     this.store.run("UPDATE job SET status='applied' WHERE id=?", job.id); questions.drop(this.store, id); this.log(`Applied to ${job.title} at ${job.company}.`, id); this.ctx.notify?.('submitted', { id, text: `${job.title} at ${job.company}` });
+    const dir = path.join(this.ctx.dir, 'jobs', job.id), file = path.join(dir, 'confirmation.jpg'); fs.mkdirSync(dir, { recursive: true }); try { if (h?.alive) { await h.thanks?.(SENT_TEXT.source); fs.writeFileSync(file, await h.shot()); this.store.run('UPDATE application SET evidence_path=? WHERE id=?', file, id); this.ctx.changed?.(); } } catch (e) { this.event(id, 'no_picture', e.message); }
     this.seen.delete(id); if (h?.chrome) this.closePage(id); else setTimeout(() => this.closePage(id), this.ctx.fast ? 0 : 2500).unref?.(); return 'submitted';
   }
   // Their mail says "we got your application" while the form still waits here: then it did go through.

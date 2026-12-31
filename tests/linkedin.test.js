@@ -29,8 +29,8 @@ test('LinkedIn suggestions say only confirmed things, and LinkedIn stays closed 
 });
 // A pretend tab: it holds the page's words and takes a text only through an open box.
 function tab(over = {}) {
-  const page = { about: 'I test software.' }, h = { alive: true, did: [], shown: '', open: async u => { h.did.push('open ' + u); }, peek: async () => ({ flags: over.flags || {} }), settle: async () => {}, shot: async () => Buffer.from('x'), tell: () => {}, show: async w => { h.shown = w; }, close: () => { h.alive = false; h.did.push('close'); } };
-  h.call = async (name, ...a) => { if (name === 'signedOut') return !!over.out; if (name === 'member') return PAGE.replace('I test software.', page.about); if (name === 'tap') { h.did.push('tap ' + a[1]); return over.tap || 'open'; } if (name === 'put') { h.did.push('put ' + a[1]); if (over.put) return over.put; if (!over.lost) page.about = a[2]; return { at: 'closed' }; } return true; }; return h;
+  const page = { about: 'I test software.' }, h = { alive: true, did: [], shown: '', open: async u => { h.did.push('open ' + u); }, settle: async () => {}, shot: async () => Buffer.from('x'), tell: () => {}, show: async w => { h.shown = w; }, close: () => { h.alive = false; h.did.push('close'); } };
+  h.call = async (name, ...a) => { if (name === 'member') return (over.out ? '@marks out\n' : '@marks \n') + PAGE.replace('I test software.', page.about); if (name === 'tap') { h.did.push('tap ' + a[1]); return over.tap || 'open'; } if (name === 'put') { h.did.push('put ' + a[1]); if (over.put) return over.put; if (!over.lost) page.about = a[2]; return { at: 'closed' }; } return true; }; return h;
 }
 test('an approved text goes on the page once, is checked there, and trouble is told instead of hidden', async t => {
   const store = tempStore(t); samProfile(store); const brain = fakeBrain({ linkedin: o => ({ tips: [tip('about', ['I built a Playwright suite of 850 tests that runs on every pull request.'], [refOf(o.prompt, /850/)])] }) }); let h;

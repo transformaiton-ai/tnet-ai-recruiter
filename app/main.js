@@ -13,6 +13,7 @@ const { Store, dataDir } = require('./store/db');
 const settings = require('./settings');
 const usage = require('./usage');
 const sources = require('./discovery/sources');
+const linkedin = require('./boards/linkedin');
 const { PracticeServer } = require('./practice/server');
 const { Desk, practiceStore, resetPractice } = require('./desk');
 const { Whisper } = require('./speech/whisper');
@@ -242,6 +243,7 @@ handle('answer', async (id, value, remember) => { const r = await api.answerQues
 handle('settings:set', async (key, value) => { await change(key, value); return state(); });
 handle('link:open', async url => { await openSafe(String(url)); return true; });
 handle('link:job', async id => { const j = desk().store.get('SELECT apply_url u FROM job WHERE id=?', String(id)); if (!j?.u) throw new Error('This job has no link.'); await openWeb(j.u); return true; });
+handle('link:linkedin', async () => { const u = linkedin.view(desk().store).address; if (!u) throw new Error('Type the address of your page first.'); await openWeb(u); return true; });
 handle('link:interview', async id => { const i = Cal.get(desk().store, String(id)); await openWeb(String(i.location_or_link || '').match(/https:\/\/\S+/)?.[0] || ''); return true; });
 handle('data:open', async () => { const e = await shell.openPath(store.dir); if (e) throw new Error(e); return true; });
 handle('clip', text => { clipboard.writeText(String(text).slice(0, 50000)); return true; });

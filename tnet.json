@@ -1,7 +1,7 @@
 {
   "id": "tnet-ai-recruiter",
   "name": "TNet AI Recruiter",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "Your own AI recruiter: finds jobs, prepares applications and gets you ready for interviews, on your own AI plan",
   "repo": "transformaiton-ai/tnet-ai-recruiter",
   "help": "https://www.transformaiton.net/tools/tnet-ai-recruiter",

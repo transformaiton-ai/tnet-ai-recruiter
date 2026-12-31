@@ -20,7 +20,7 @@ function address(text) {
   const t = clean(text, 300); if (!t) return ''; const m = t.match(/linkedin\.com\/in\/([^/?#\s]+)/i) || t.match(/^@?([\p{L}\p{N}-]{3,100})$/u); if (!m) throw new Error('That is not the address of a LinkedIn page. It looks like linkedin.com/in/your-name.');
   let name = m[1]; try { name = decodeURIComponent(name); } catch { /* it is used as it is */ } return `https://www.linkedin.com/in/${encodeURIComponent(name)}`;
 }
-const mine = store => store.setting('linkedinAddress', '') || P.contact(store).linkedin_url || '';
+const mine = store => { try { return address(store.setting('linkedinAddress', '') || P.contact(store).linkedin_url); } catch { return ''; } };
 function setAddress(store, text) { const a = address(text); store.saveSetting('linkedinAddress', a); if (a && !P.contact(store).linkedin_url) P.saveContact(store, { linkedin_url: a }); return a; }
 // Where Alo goes: the practice page, the page he read last, the address the user gave, or "me".
 function home(ctx) { if (ctx.practice) return ctx.linkedinPage(); const read = page(ctx.store)?.url, own = mine(ctx.store); for (const u of [own, read]) { try { if (u) return address(u) + '/'; } catch { /* an old link of another kind */ } } return ROOT; }
@@ -37,7 +37,7 @@ const TITLE = new Map([...SHOWN.map(t => [t.toLowerCase(), t]), ...SKIPPED.map(t
 const NOISE = /^(show (all|credential|project|more|\d).*|(…|\.\.\.)? ?(see )?more|edit( (about|intro|profile|section))?|add( (profile )?section| a .{2,30})?|enhance (your )?profile|open to|resources|contact info|message|follow(ing)?|.{0,2}(1st|2nd|3rd)( degree connection)?|(he|she|they)\/\w+|verif(y|ied).*|add verification badge|\d[\d,.]*\+? (connections?|followers?).*|private to you|save|·|✎|tell people about yourself\.?|get started|passed linkedin skill assessment|\d+ endorsements?|endorsed by .*)$/i;
 const DATES = /\b((19|20)\d\d)\b.{0,12}(-|–|—|\bto\b).{0,14}(\b(19|20)\d\d\b|present)/i, STINT = /\b\d+ (yrs?|mos?)\b/i;
 function split(text, who = '') {
-  const tag = k => clean((text.match(new RegExp(`^@${k} (.*)$`, 'm')) || [])[1] || ''), lines = text.split('\n').map(l => clean(l, 3000)).filter(l => l && !/^@(url|name|photo) /.test(l) && !/^@(url|name|photo)$/.test(l));
+  const tag = k => clean((text.match(new RegExp(`^@${k} (.*)$`, 'm')) || [])[1] || ''), lines = text.split('\n').map(l => clean(l, 3000)).filter(l => l && !/^@(url|name|photo|marks)( |$)/.test(l));
   const name = tag('name') || lines.find(l => who && norm(l) === norm(who)) || '', from = Math.max(0, name ? lines.findIndex(l => norm(l) === norm(name)) : 0), sections = []; let intro = [], cur = null, skip = false;
   for (const l of lines.slice(from)) { if (TITLE.has(l.toLowerCase())) { const t = TITLE.get(l.toLowerCase()); skip = !t; cur = null; if (t) { cur = sections.find(s => s.title === t); if (!cur) sections.push(cur = { title: t, lines: [] }); } continue; } if (skip) continue; if (cur) { if (!NOISE.test(l)) cur.lines.push(l); } else if (!sections.length) intro.push(l); }
   const info = intro.findIndex(l => /^contact info$/i.test(l)), rest2 = intro.filter(l => !NOISE.test(l) && norm(l) !== norm(name)), before = info > 0 ? intro.slice(0, info).filter(l => !NOISE.test(l)).pop() : '', headline = rest2[0] === before && rest2.length < 2 ? '' : rest2[0] || '';
@@ -59,15 +59,16 @@ const skillsOf = lines => [...new Set(lines.filter(l => l.length < 70 && !/(endo
 // ---------- reading ----------
 // Leaves the page open for the user, and the Monitor lists it under what waits for them.
 async function yours(h, title, text) { h.tell?.('WAITING FOR YOU: ' + text); await h.show(title); return Object.assign(new Error(text), { shown: true }); }
-async function check(ctx, h) {
-  const f = (await h.peek()).flags;
-  if (f.captcha || f.warning) { ctx.siteStop?.('linkedin', 'LinkedIn asked for a check.'); throw await yours(h, 'Check needed', 'LinkedIn wants a check that only you can do. Do it there, then try again tomorrow.'); }
-  if (f.password || await h.call('signedOut')) throw await yours(h, 'Sign in', 'You are not signed in to LinkedIn there. Sign in on the page I opened, then press the button here again.');
+// Opens a page and returns its words. A page that is still moving on is asked once more.
+async function words2(ctx, h, url) {
+  await h.open(url); const read = () => h.call('member', ctx.fast ? 40 : 280); let t; try { t = await read(); } catch (e) { if (!h.alive) throw e; await h.settle(); t = await read(); }
+  const marks = ((t.match(/^@marks (.*)$/m) || [])[1] || '').split(',');
+  if (marks.includes('robot') || marks.includes('warning')) { ctx.siteStop?.('linkedin', 'LinkedIn asked for a check.'); throw await yours(h, 'Check needed', 'LinkedIn wants a check that only you can do. Do it there, then try again tomorrow.'); }
+  if (marks.includes('login') || marks.includes('out')) throw await yours(h, 'Sign in', 'You are not signed in to LinkedIn there. Sign in on the page I opened, then press the button here again.');
+  return t;
 }
-// Opens a page and returns its words. The lower parts of LinkedIn only load while scrolling.
-async function words2(ctx, h, url) { await h.open(url); await h.call('grow', ctx.fast ? 40 : 280).catch(e => { if (!h.alive) throw e; }); return h.call('member'); }
 async function look(ctx, h, { full = true } = {}) {
-  const who = `${P.contact(ctx.store).first_name || ''} ${P.contact(ctx.store).last_name || ''}`.trim(), text = await words2(ctx, h, home(ctx)); await check(ctx, h); const v = split(text, who), url = v.url ? v.url.replace(/\/?$/, '/') : home(ctx);
+  const who = `${P.contact(ctx.store).first_name || ''} ${P.contact(ctx.store).last_name || ''}`.trim(), text = await words2(ctx, h, home(ctx)), v = split(text, who), url = v.url ? v.url.replace(/\/?$/, '/') : home(ctx);
   let shot = page(ctx.store)?.shot || ''; try { const fs = require('node:fs'), path = require('node:path'), dir = path.join(ctx.dir || ctx.store.dir, 'linkedin'), f = path.join(dir, 'page.jpg'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, await h.shot()); shot = f; } catch { /* the words are enough */ }
   if (full) for (const [title, path2, what] of [['Experience', 'details/experience/', 'jobs'], ['Skills', 'details/skills/', 'skills']]) {
     if (!new RegExp(`show all \\d+ ${title === 'Skills' ? 'skills' : 'experiences'}`, 'i').test(text)) continue; say(ctx, `Reading all your ${what}`); await rest(ctx, 1200);
@@ -165,19 +166,30 @@ const WHY = {
 };
 const stop = (at, name, said) => Object.assign(new Error(WHY[at](name, said)), { at });
 let count = 0;
-async function one(ctx, h, where, kind, value, names, name) {
-  const n = `li-${process.pid}-${++count}`, had = v => norm(v).includes(norm(value).slice(0, 160)); say(ctx, `Opening the edit box: ${name}`); const text = await words2(ctx, h, where); await check(ctx, h); if (kind === 'skill' && text.split('\n').some(l => norm(l) === norm(value))) return text;
-  let open = await h.call('tap', n, kind, names).catch(e => { if (!h.alive) throw e; return 'moved'; }); if (open === 'moved') await h.settle();
+const has = (text, kind, value) => (kind === 'skill' ? text.split('\n').some(l => norm(l) === norm(value)) : norm(text).includes(norm(value).slice(0, 160)));
+// Every step in the user's Chrome takes seconds. So a page that was just read is not opened again.
+async function visit(ctx, h, where, again = false) { if (again || h.last?.where !== where) h.last = { where, text: await words2(ctx, h, where) }; return h.last.text; }
+// Opens one edit box, writes the approved text and presses Save.
+async function edit(ctx, h, where, kind, value, names, name) {
+  const n = `li-${process.pid}-${++count}`, lost = e => { if (!h.alive) throw e; return 'moved'; }; say(ctx, `Opening the edit box: ${name}`);
+  // The page may still be loading after the last save. Asked again with the same number, it never presses twice.
+  const tap = async x => { const go = () => h.call('tap', n + x, kind, names).catch(lost), o = await go(); if (o !== 'moved') return o; await h.settle(); await rest(ctx, 900); return go(); };
+  let open = await tap('a'); if (open === 'none' && !h.last) { await visit(ctx, h, where, true); open = await tap('b'); } h.last = null; if (open === 'moved') await h.settle();
   if (['none', 'closed'].includes(open) && DIRECT[kind]) { say(ctx, `Trying the direct way to ${name}`); await h.open((ctx.practice ? home(ctx) : page(ctx.store)?.url || home(ctx)) + DIRECT[kind]); }
-  if (open === 'none' && !DIRECT[kind]) throw stop('no_box', name); say(ctx, `Writing the new text: ${name}`); await rest(ctx, 700);
-  const r = await h.call('put', n + 'p', kind, value).catch(e => { if (!h.alive) throw e; return { at: 'moved' }; }); if (WHY[r.at]) throw stop(r.at, name, r.said);
-  say(ctx, `Saved. Checking that it is on your page: ${name}`); await rest(ctx, 1500); const after = await words2(ctx, h, where); if (!(kind === 'skill' ? after.split('\n').some(l => norm(l) === norm(value)) : had(after))) throw stop('unseen', name); return after;
+  if (open === 'none' && !DIRECT[kind]) throw stop('no_box', name); say(ctx, `Writing the new text: ${name}`); await rest(ctx, 500);
+  const r = await h.call('put', n + 'p', kind, value).catch(e => { if (!h.alive) throw e; return { at: 'moved' }; }); if (WHY[r.at]) throw stop(r.at, name, r.said); if (r.at === 'moved') await h.settle();
+}
+async function one(ctx, h, where, kind, value, names, name) {
+  await visit(ctx, h, where); await edit(ctx, h, where, kind, value, names, name); say(ctx, `Saved. Checking that it is on your page: ${name}`); await rest(ctx, 900); if (!has(await visit(ctx, h, where, true), kind, value)) throw stop('unseen', name);
 }
 async function put(ctx, t, h) {
   const base = home(ctx), name = PARTS[t.part];
   if (t.part === 'headline' || t.part === 'about') return one(ctx, h, base, t.part, t.better, [], name);
   if (t.part === 'experience') { const names = parse(t.spot, []); return one(ctx, h, base + 'details/experience/', 'job', t.better, names, names.join(', ') || name); }
-  const missed = []; for (const s of t.better.split(/\s*[,\n]\s*/).filter(Boolean)) { try { await one(ctx, h, base + 'details/skills/', 'skill', s, [], s); } catch (e) { if (!e.at) throw e; missed.push(s); } await rest(ctx, 1500); } if (missed.length) throw Object.assign(new Error(`These skills did not go in: ${missed.join(', ')}. Add them on the page yourself, or try again.`), { at: 'skills' }); return '';
+  // Skills go in one after the other. Afterwards one look tells which of them are there.
+  const where = base + 'details/skills/', all = t.better.split(/\s*[,\n]\s*/).filter(Boolean), old = await visit(ctx, h, where);
+  for (const s of all.filter(x => !has(old, 'skill', x))) { try { await edit(ctx, h, where, 'skill', s, [], s); } catch (e) { if (!e.at) throw e; say(ctx, e.message); await visit(ctx, h, where, true); } await rest(ctx, 700); }
+  say(ctx, 'Checking that the skills are on your page'); const after = await visit(ctx, h, where, true), missed = all.filter(x => !has(after, 'skill', x)); if (missed.length) throw Object.assign(new Error(`These skills did not go in: ${missed.join(', ')}. Add them on the page yourself, or try again.`), { at: 'skills' });
 }
 // Puts every approved text on the page, one after the other. New ones that are approved meanwhile join in.
 async function save(ctx, id = '') {
@@ -186,7 +198,7 @@ async function save(ctx, id = '') {
   try {
     for (let t; (t = next());) {
       h = await ctx.siteWindow('linkedin'); say(ctx, `Starting with ${PARTS[t.part]}`, t.id);
-      try { await put(ctx, t, h); finish(store, t); good++; say(ctx, `${PARTS[t.part]} is on your page`); await rest(ctx, 2500); } catch (e) { store.run('UPDATE linkedin_tip SET problem=? WHERE id=?', clean(e.message, 400), t.id); bad++; say(ctx, e.message); if (h?.alive && !e.shown) await yours(h, 'LinkedIn needs you', e.message); ctx.notify?.('linkedin', { text: e.message }); ctx.siteDone?.('linkedin'); h = null; if (!e.at || bad > 1) break; }
+      try { await put(ctx, t, h); finish(store, t); good++; say(ctx, `${PARTS[t.part]}: it is on your page`); await rest(ctx, 1200); } catch (e) { store.run('UPDATE linkedin_tip SET problem=? WHERE id=?', clean(e.message, 400), t.id); bad++; say(ctx, e.message); if (h?.alive && !e.shown) await yours(h, 'LinkedIn needs you', e.message); ctx.notify?.('linkedin', { text: e.message }); ctx.siteDone?.('linkedin'); h = null; if (!e.at || bad > 1) break; }
     }
     if (h?.alive && good) { say(ctx, 'Reading your page again', null); await look(ctx, h).catch(() => {}); } if (h?.alive && !bad) h.close(); say(ctx, bad ? `${good} saved, ${bad} ${bad === 1 ? 'needs' : 'need'} you.` : 'Everything you approved is on your page.', null);
   } finally { Object.assign(stateOf(store), { now: '', tip: null }); ctx.changed?.(); }

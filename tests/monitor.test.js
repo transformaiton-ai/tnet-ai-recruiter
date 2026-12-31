@@ -75,3 +75,10 @@ test('"Take me there" finds the tab by the words Alo put in its title, and nothi
   const calls = []; const exec = async (...a) => { calls.push(a); return 'found'; }; assert.equal(await bring('Press Submit 3:', { platform: 'win32', exec }), true); assert.equal(calls[0][1].at(-1), 'Press Submit 3:'); assert.equal(await bring('a" & calc', { platform: 'darwin', exec }), true); assert.ok(!calls[1][1].at(-1).includes('"'));
   assert.equal(await bring('', { platform: 'win32', exec }), false); assert.equal(await bring('Press Submit 3:', { platform: 'linux', exec }), false); assert.equal(await bring('Press Submit 3:', { platform: 'win32', exec: async () => 'none' }), false);
 });
+
+test('an application that went out counts as sent at once, also when its picture takes long or fails', async t => {
+  const { applier, id, hands, row, store } = setup(t), a = applier.add(id('pelican-qa-analyst')); assert.equal(await applier.prepare(a), 'ready');
+  let fail; hands[0].shot = () => new Promise((_, no) => { fail = no; }); const going = applier.submit(a); assert.ok(await until(() => fail), 'the picture is being taken');
+  assert.equal(row(a).state, 'submitted'); assert.equal(row(a).confirmation, 'APP-12AB34'); fail(new Error('No picture.')); assert.equal(await going, 'submitted');
+  assert.equal(log(store, f => !!f && fs.existsSync(f))[0].proof, false); assert.ok(await until(() => !hands[0].alive), 'the page is closed all the same');
+});

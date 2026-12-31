@@ -163,11 +163,13 @@ function kit() {
     for (const b of every('button')) if (/^((…|\.\.\.) ?(see )?more|see more)$/i.test(text(b)) && shown(b) && within(b, area())) { b.click(); await nap(60); }
     s.scrollTo(0, 0); await nap(gap); return true;
   }
-  // The page line by line. LinkedIn writes many lines twice, once for screen readers.
-  function member() {
+  // The whole page line by line, in one step: scroll, open what is folded, read, and say if a sign-in or a check is
+  // in the way. LinkedIn writes many lines twice, once for screen readers.
+  async function member(gap) {
+    await grow(gap); const f = read().flags, marks = Object.entries({ robot: f.captcha, warning: f.warning, login: f.password, out: signedOut() }).filter(x => x[1]).map(x => x[0]);
     const rows = []; for (const l of area().innerText.split('\n')) { const t = l.replace(/\s+/g, ' ').trim(); if (t && t !== rows[rows.length - 1]) rows.push(t); }
     const pics = every('img').filter(i => within(i, area())).map(i => i.src), photo = pics.some(s => /profile-(display|framed)photo/.test(s)) ? 'yes' : pics.length ? 'no' : '';
-    return pieces([`@url ${location.origin}${location.pathname}`, `@name ${text(area().querySelector('h1'))}`, `@photo ${photo}`, ...rows].join('\n'), 40);
+    return pieces([`@marks ${marks.join()}`, `@url ${location.origin}${location.pathname}`, `@name ${text(area().querySelector('h1'))}`, `@photo ${photo}`, ...rows].join('\n'), 40);
   }
   const PENCIL = { headline: [/\/edit\/(forms\/)?intro/i, /^edit (your )?(intro|profile|introduction)\b/i], about: [/\/edit\/forms\/summary/i, /^(edit|add)\b.{0,12}\b(about|summary)\b/i], skill: [/\/skills?\/edit\/forms\/new|\/edit\/forms\/skill\/new/i, /^add (a )?(new )?skill/i], job: [/\/edit\/forms\/(position\/)?\d+/i, /^edit\b/i] };
   const BOXES = { headline: /headline/i, about: /\babout\b|summary/i, job: /description/i, skill: /skill/i };
@@ -221,6 +223,6 @@ function kit() {
   const touched = () => !!window.__tnetTouched;
   // Puts "Thank you for applying" in view, so the picture shows it.
   const thanks = re => { const r = new RegExp(re, 'i'), l = every('h1,h2,h3,h4,p,div,span,section,[role=alert],[role=status]').filter(e => shown(e) && r.test(text(e))); const el = l.filter(e => !l.some(x => x !== e && e.contains(x)))[0] || l[l.length - 1]; if (el) el.scrollIntoView({ block: 'center' }); else window.scrollTo(0, 0); return !!el; };
-  return { read, set, choices, pick, press, mark, quiet, links, signedOut, nap, settle, fill, offer, shut, attach, flag, touched, thanks, lines, pack, look, once, fillAll, go, enter, grow, member, tap, put, cards };
+  return { read, set, choices, pick, press, mark, quiet, links, signedOut, nap, settle, fill, offer, shut, attach, flag, touched, thanks, lines, pack, look, once, fillAll, go, enter, member, tap, put, cards };
 }
 module.exports = { SOURCE: `(${kit.toString()})()` };

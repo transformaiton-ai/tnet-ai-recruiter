@@ -10,12 +10,12 @@ const { tempDir, tempStore } = require('./helpers');
 
 test('a new data folder gets the full schema and survives reopening', t => {
   const s = tempStore(t);
-  assert.equal(s.version, 3);
+  assert.equal(s.version, 4);
   const tables = s.all("SELECT name FROM sqlite_master WHERE type='table'").map(r => r.name);
   for (const name of ['profile', 'fact', 'experience', 'story', 'preference', 'career_route', 'resume', 'source', 'job', 'job_listing', 'application', 'application_event', 'qa', 'pending_question', 'thread', 'message', 'draft', 'contact', 'interview', 'ai_run', 'setting']) assert.ok(tables.includes(name), name);
   s.saveSetting('x', { a: 1 }); s.close();
   const again = new Store(s.dir);
-  try { assert.deepEqual(again.setting('x'), { a: 1 }); assert.equal(again.version, 3); } finally { again.close(); }
+  try { assert.deepEqual(again.setting('x'), { a: 1 }); assert.equal(again.version, 4); } finally { again.close(); }
 });
 
 test('data from a newer version is refused and left alone', t => {
