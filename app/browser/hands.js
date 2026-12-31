@@ -37,7 +37,7 @@ class Hands {
     if (!this.alive) throw new Error('Alo’s browser window was closed.');
     return limit(this.win.webContents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `window.__tnetKit=window.__tnetKit||${SOURCE};${code}` }]), 20000, 'The page stopped answering.');
   }
-  async call(name, ...args) { if (name === 'article') return (await this.js('window.__tnetKit.article()')).join(''); return this.js(`window.__tnetKit.${name}(${args.map(a => JSON.stringify(a ?? null)).join(',')})`); }
+  async call(name, ...args) { if (name === 'member') return (await this.js('window.__tnetKit.member()')).join(''); return this.js(`window.__tnetKit.${name}(${args.map(a => JSON.stringify(a ?? null)).join(',')})`); }
 
   async open(url) {
     if (!this.allowed(url)) throw new Error('Only secure web pages (https) can be opened.'); this.tell('Opening the page');

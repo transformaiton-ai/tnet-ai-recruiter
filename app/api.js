@@ -53,6 +53,14 @@ function better(d) {
   const a = importScore(d), b = masterScore(d); if (!a || !b) return a || b ? { before: a, after: b, parts: [] } : null;
   return { before: a, after: b, parts: b.parts.map(p => { const was = a.parts.find(x => x.id === p.id || x.label === p.label); return { label: p.label, of: p.of, before: was ? was.got : 0, after: p.got }; }) };
 }
+// Reads a resume, or the words of a LinkedIn page, into the Career profile. Everything waits there for the user's yes.
+async function importResume(d, { file, text }) {
+  const step = s => { d.progress.import = { step: s, at: Date.now() }; d.ctx.changed(); };
+  try {
+    step('open'); const r = file ? await readResume(fs.readFileSync(file), path.basename(file)) : { text, kind: 'text', layout: [] }; if (clean(r.text).length < 80) throw new Error('I found almost no text in there. If it is a scan, paste the text instead.');
+    const layout = [...r.layout, ...(clean(r.headerText).length > 8 ? ['header'] : [])], out = await extract.importResume(d.store, d.ctx.brain, r.text, { step, layout }); step('check'); await new Promise(x => setTimeout(x, d.practice ? 50 : 700)); return { ...out, layout };
+  } finally { d.progress.import = null; d.ctx.changed(); }
+}
 const importScore = d => rank.ofImport(P.read(d.store), d.store.setting('importedResume', null));
 const profile = d => ({ review: review.view(d.store), sheet: career.sheet(d.store), photo: photo.url(d), imported: d.store.setting('importedResume', null), score: importScore(d), masterScore: masterScore(d), better: better(d), linkedin: linkedin.view(d.store), contact: P.contact(d.store), ready: P.contactReady(d.store), ...P.read(d.store), counts: P.counts(d.store), kinds: P.KINDS, interview: { open: career.open(d.store), progress: career.progress(d.store), last: career.turns(d.store).filter(t => t.answered_at && !t.skipped).slice(-6) }, routes: routes.all(d.store), jobsFinder: !d.practice && jobsFinder.available(), jobsFinderResume: !!P.pref(d.store, 'jobs_finder_resume'), sample: RESUME });
 const masterScore = d => { const m = studio.latestMaster(d.store); return m ? ranker.measure(d.store, studio.get(d.store, m.id)) : null; };
@@ -69,7 +77,8 @@ const SCREENS = {
   profile,
   resume: (d, id) => { const list = studio.all(d.store).map(r => ({ ...r, job: r.job_id ? d.store.get('SELECT title, company FROM job WHERE id=?', r.job_id) : null })), pick = id && list.some(r => r.id === id) ? id : list[0]?.id; return { list, current: pick ? scored(d, studio.get(d.store, pick)) : null, photo: !!photo.url(d), better: better(d), templates: designs.menu(), levels: studio.LEVELS, ready: P.contactReady(d.store) && P.counts(d.store).roles > 0 }; },
   boards: d => boards.view(d.store),
-  linkedin: d => ({ ...linkedin.view(d.store), photo: photo.url(d), ready: review.view(d.store).ready }),
+  linkedin: d => { const e = [...d.monitor.pages.values()].filter(x => x.site === 'linkedin').pop(); return { ...linkedin.view(d.store), photo: photo.url(d), ready: review.view(d.store).ready, tab: e ? { id: e.id, keep: !!e.h.keep, chrome: e.chrome } : null }; },
+  linkedinPicture: d => ({ image: picture(linkedin.picture(d.store)) }),
   hunt: d => ({ ...hunt.board(d.store), criteria: hunt.criteria(d.store), sheet: career.sheet(d.store).filter(x => CRITERIA.includes(x.key)), daily: daily.build(d), ready: review.view(d.store), progress: d.progress.hunt || '', on: sources.list(d.store).filter(s => s.enabled_search && !s.locked).length }),
   job: (d, id) => { const j = hunt.one(d.store, id), app = j.application ? apply.list(d.store).find(a => a.id === j.application.id) : null; return { ...j, app, resume: app?.resumeId ? studio.get(d.store, app.resumeId) : studio.all(d.store).filter(r => r.job_id === id).map(r => studio.get(d.store, r.id))[0] || null }; },
   applications: d => ({ list: apply.list(d.store), autopilot: status(d), questions: questions.open(d.store), states: apply.STATES, sent: apply.SENT, cost: dash.cost(d.store, null, autopilot.quotaOf(d.ctx)) }),
@@ -105,7 +114,7 @@ const quick = {
   'profile:pref': (d, k, v) => { career.set(d.store, k, v); rescore(d); },
   'hunt:list': (d, key, values) => { const all = hunt.setList(d.store, key, values); rescore(d); return all; }, 'job:allow': (d, company) => hunt.allow(d.store, company),
   'review:confirm': (d, part) => review.confirm(d.store, part), 'photo:remove': d => photo.remove(d),
-  'linkedin:paste': (d, text) => linkedin.paste(d.ctx, text), 'linkedin:approve': (d, id, text) => linkedin.approve(d.store, id, text), 'linkedin:drop': (d, id) => linkedin.drop(d.store, id),
+  'linkedin:paste': (d, text) => linkedin.paste(d.ctx, text), 'linkedin:approve': (d, id, text) => linkedin.approve(d.store, id, text), 'linkedin:drop': (d, id) => linkedin.drop(d.store, id), 'linkedin:done': (d, id) => linkedin.done(d.store, id), 'linkedin:address': (d, t) => linkedin.setAddress(d.store, t),
   'daily:remove': (d, id) => daily.remove(d, id), 'daily:approve': (d, o) => daily.approve(d, o || {}), 'daily:stop': d => daily.stop(d), 'apply:signedIn': (d, id) => { const n = d.autopilot.signedIn(id); d.kick?.(); return n; },
   'career:reopen': (d, phase) => career.reopen(d.store, phase),
   'routes:choose': (d, id, on) => routes.choose(d.store, id, on),
@@ -132,14 +141,9 @@ const quick = {
   'report:now': d => dash.weekly(d.store),
 };
 const work = {
-  'resume:import': ['resume', async (d, { file, text }) => {
-    const step = s => { d.progress.import = { step: s, at: Date.now() }; d.ctx.changed(); };
-    try {
-      step('open'); const r = file ? await readResume(fs.readFileSync(file), path.basename(file)) : { text, kind: 'text', layout: [] }; if (clean(r.text).length < 80) throw new Error('I found almost no text in there. If it is a scan, paste the text instead.');
-      const layout = [...r.layout, ...(clean(r.headerText).length > 8 ? ['header'] : [])], out = await extract.importResume(d.store, d.ctx.brain, r.text, { step, layout }); step('check'); await new Promise(x => setTimeout(x, d.practice ? 50 : 700)); return { ...out, layout };
-    } finally { d.progress.import = null; d.ctx.changed(); }
-  }],
-  'linkedin:scan': ['site', d => linkedin.scan(d.ctx)], 'linkedin:suggest': ['linkedin', d => linkedin.suggest(d.ctx)], 'linkedin:fill': ['site', (d, id) => linkedin.fill(d.ctx, id)],
+  'resume:import': ['resume', (d, x) => importResume(d, x)],
+  'linkedin:scan': ['site', d => linkedin.scan(d.ctx)], 'linkedin:suggest': ['linkedin', (d, o) => linkedin.suggest(d.ctx, o)], 'linkedin:again': ['linkedin', (d, id, tone) => linkedin.again(d.ctx, id, tone)], 'linkedin:save': ['site', (d, id) => linkedin.save(d.ctx, id)],
+  'linkedin:import': ['resume', d => { const p = d.store.setting('linkedinPage', null); if (!p) throw new Error('Let Alo read your page first.'); return importResume(d, { text: p.text }); }],
   'career:next': ['interview', d => career.next(d.store, d.ctx.brain)], 'career:answer': ['interview', (d, id, text) => career.answer(d.store, d.ctx.brain, id, text)], 'career:skip': ['interview', (d, id, scope) => career.skip(d.store, d.ctx.brain, id, scope)],
   'routes:build': ['routes', d => { const r = review.view(d.store); if (!r.ready) throw new Error(r.why); const cache = settings.internal(d.live, 'blsCache'); return routes.build(d.store, d.ctx.brain, { cache }).finally(() => settings.setInternal(d.live, 'blsCache', cache)); }],
   'resume:master': ['resume', (d, template) => studio.makeMaster(d.ctx, { template })], 'resume:tailor': ['resume', (d, jobId, creativity) => studio.tailor(d.ctx, jobId, { creativity })], 'resume:rank': ['resume', (d, id) => ranker.advise(d.ctx, id)], 'resume:rankApply': ['resume', (d, id, picked) => ranker.apply(d.ctx, id, picked)], 'resume:rankAnswer': ['resume', (d, id, n, text) => ranker.answer(d.ctx, id, n, text)], 'resume:recheck': ['files', (d, id) => studio.recheck(d.ctx, id)], 'resume:export': ['files', (d, id) => studio.exportFiles(d.ctx, id)],

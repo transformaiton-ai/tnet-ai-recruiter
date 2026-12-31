@@ -1,9 +1,9 @@
 // Opens the real app with a throwaway data folder and walks the whole journey in practice mode: real
 // windows, the real practice site, the real form filling. Saves a picture of every screen.
-//   <runtime>/electron.exe scripts/ui-check.cjs <empty folder for data and pictures> [--part=a|b|c|d|e|f] [--ai]
+//   <runtime>/electron.exe scripts/ui-check.cjs <empty folder for data and pictures> [--part=a|b|c|d|e|f|g] [--ai]
 // Parts are independent and can run at the same time, each with its own folder: a screens and refusals,
 // b profile to a sent application, c mail to dashboard, d Autopilot and tray, e a new user from resume to
-// interview, f the list of the day and the LinkedIn helper. No part means all of them.
+// interview, f the list of the day, g the LinkedIn helper. No part means all of them.
 // Without --ai the AI is scripted (scripts/fake-ai.cjs) and only public pay statistics and the update check use the internet.
 const path = require('node:path');
 const fs = require('node:fs');
@@ -24,6 +24,7 @@ dialog.showMessageBox = async (_w, o) => { message = o; return { response: 0 }; 
 // Acts as if a plan was bought. A number is a small Free plan, to see what happens when the day's number is used.
 const plans = require('../app/plans'), buy = id => { plans.current = () => (typeof id === 'number' ? { ...plans.TIERS.free, perDay: id } : { ...plans.TIERS[id], until: id === 'free' ? '' : '2099-01-01' }); };
 const press = label => menu.items.find(i => i.label === label).click();
+const { PracticeServer } = require('../app/practice/server'); let site; { const reset = PracticeServer.prototype.reset; PracticeServer.prototype.reset = function () { site = this; return reset.call(this); }; }
 require('../app/main.js');
 
 app.whenReady().then(async () => {
@@ -109,7 +110,7 @@ app.whenReady().then(async () => {
   await type('[data-keep="log.day"]', '2020-01-01'); await wait(200); check('another day does not', !/Northstar/.test(await text())); await click('All'); await js("document.querySelector('.thumb').click()"); await wait(400); await shot('6-log-open'); check('the picture opens large', await js("return !!document.querySelector('#dlg img')")); await js("document.querySelector('#dlg').close()");
 
   }
-  // ---------- the list of the day, LinkedIn ----------
+  // ---------- the list of the day (f), LinkedIn (g) ----------
   if (part('f')) {
   await js("for (const [k,v] of [['hoursFrom',9],['minFit',40],['dnd',true],['applyMode','auto']]) await recruiter.call('settings:set',k,v)"); await go('hunt'); await click('Find jobs now'); await until('the list of the day is there', async () => (await data('hunt')).daily.jobs.length > 2); await wait(300); await shot('11-list'); const list = (await data('hunt')).daily.jobs;
   const flip = async (key, words) => { check(key + ' is off at first', (await state()).settings[key] === false); await js(`[...document.querySelectorAll('#daily label')].find(l=>l.innerText.includes(${JSON.stringify(words)})).querySelector('input').click()`); await until(key + ' is on', async () => (await state()).settings[key] === true); };
@@ -130,8 +131,15 @@ app.whenReady().then(async () => {
   } else problems.push('Northstar Labs was not on the list');
   // the day's number is used: a card on three screens, the plans, the shop, a code
   buy((await state()).tier.used); await wait(100); await go('home'); await until('Home says that today’s number is used', has(/applications are used[^]*open (today|tomorrow) at/)); await shot('12-home'); await go('hunt'); await until('so does Job hunt', has(/applications are used/)); check('and there is no list to approve', !(await js("return !!document.querySelector('#daily')"))); await shot('12-hunt'); await click('Get more a day'); check('the plans are shown', /\$9\.99 a month[^]*\$19\.99 a month[^]*\$49 a month/.test(await text('dialog')) && /See the plans in the shop/.test(await text('dialog'))); await shot('12-plans'); await type('dialog [name=code]', 'TNET-nonsense'); await click('Use this code'); await until('a wrong code is refused in the window', has(/not a plan code|not valid/, 'dialog .error')); await click('I’ll wait'); buy('free'); await wait(100);
-  await go('linkedin'); await click('Read my page'); await until('the page is read', async () => (await data('linkedin')).page); await wait(200); await click('Suggest changes'); await until('suggestions', async () => (await data('linkedin')).tips.length === 3); await wait(300); check('the lie is left out', !/90 engineers/.test(await text())); await shot('11-linkedin'); await click('Approve'); await until('approved', has(/Put it on my LinkedIn page/)); await click('Put it on my LinkedIn page'); await until('it is in the edit box', async () => (await data('linkedin')).tips.some(t => t.state === 'filled'));
-  const li = BrowserWindow.getAllWindows().find(x => /\/in\/me\//.test(x.webContents.getURL())); check('the text is in the box, not saved', !!li && /850 tests/.test(await li.webContents.executeJavaScript("document.querySelector('#li-box').value")));
+  }
+  if (part('g')) {
+  await go('linkedin'); await type('[data-keep="li.address"]', 'linkedin.com/in/sam-rivera'); await click('Read my page'); await until('the page is read', async () => (await data('linkedin')).page && !(await data('linkedin')).doing.now, 40000); await wait(300); const lp = await data("linkedin"); check('the copy has all jobs and skills', lp.page.view.jobs.length === 3 && lp.page.view.skills.length === 3, JSON.stringify(lp.page.view.jobs.map(j => j.title))); check('the page has a score', lp.score.score > 5 && lp.score.score < 60, String(lp.score.score)); check('the address is kept', /in\/sam-rivera$/.test(lp.address));
+  await click('Suggest changes'); await until('suggestions', async () => (await data('linkedin')).tips.length === 6); await wait(300); check('the lie is left out', !/90 engineers|surgery/.test(await text())); check('LinkedIn fits', !(await layout()), await layout()); await shot('11-linkedin'); await js("document.querySelector('#li-copy').scrollIntoView()"); await wait(200); await shot('11-copy');
+  await click('Approve all and save them'); await wait(1200); await js("document.querySelector('#li-now').scrollIntoView()"); await shot('11-saving'); await until('Alo saved them all', async () => (await data('linkedin')).tips.filter(t => t.state === 'saved').length === 4 && !(await data('linkedin')).doing.now, 60000); const mem = site.member, after = await data('linkedin');
+  check('the changes are on the page', /850 tests on every/.test(mem.headline) && /850/.test(mem.about) && /team of 4/.test(mem.jobs[0].text) && mem.skills.includes('Playwright') && mem.skills.includes('API testing') && mem.jobs[1].text === 'Worked on tests.', JSON.stringify(mem)); check('nobody was notified', !mem.told); check('the score went up', after.score.score > lp.score.score, `${lp.score.score} to ${after.score.score}`); await wait(300); await shot('11-saved');
+  // LinkedIn says no: the page stays open, the card says why, and Try again finishes it.
+  site.member.refuse = true; await type('[data-keep="li.only"]', 'headline'); await js("const e=document.querySelector('[data-keep=\"li.only\"]');e.dispatchEvent(new Event('change',{bubbles:true}))"); await click('Suggest again'); await until('another headline', async () => (await data('linkedin')).tips.some(t => t.part === 'headline' && t.state === 'new')); await click('Approve and save it on LinkedIn'); await until('the refusal is shown', async () => (await data('linkedin')).tips.some(t => /LinkedIn said/.test(t.problem || '')) && !(await data('linkedin')).doing.now, 30000); await wait(300); await js("document.querySelector('.tip-card .notice').scrollIntoView({block:'center'})"); await shot('11-needs-you'); check('the page is still open', !!(await data('linkedin')).tab);
+  await go('monitor'); await wait(300); check('the Monitor counts it as waiting', /Waiting for you\s*1\b/.test(await text()) && /WAITING FOR YOU/.test(await text())); await shot('11-monitor'); await go('linkedin'); site.member.refuse = false; await click('Try again'); await until('the second try works', async () => /who built 850/.test(site.member.headline) && !(await data('linkedin')).tips.some(t => t.problem) && !(await data('linkedin')).doing.now, 30000);
   }
   // ---------- inbox, calendar ----------
   if (part('c')) {

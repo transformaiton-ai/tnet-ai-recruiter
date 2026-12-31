@@ -214,10 +214,13 @@ class ChromeHands {
     const ok = await this.js(`const ok=!K.once("${process.pid}-${++press}",${JSON.stringify(f.k)},AGAIN)||K.attach(${JSON.stringify(f.k)},${JSON.stringify(path.basename(file))},${JSON.stringify(/\.pdf$/i.test(file) ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')},"${b.toString('base64')}");await K.nap(${this.practice ? 50 : 2500});await K.settle(8000);return {...await K.look(),ok}`, { what: `attach the user's ${/letter/i.test(path.basename(file)) ? 'cover letter' : 'resume'} (${path.extname(file).slice(1).toUpperCase()} file, ${Math.ceil(b.length / 1024)} KB, made by the app for this application) to the form's upload field on ${this.host}` });
     if (!ok.ok) throw new Error('The site did not take the file.'); this.fresh = this.page(ok); return true;
   }
-  // The two questions boards/ asks a page.
-  async call(name, arg) {
+  // What boards/ asks a page. The last two change the user's own LinkedIn page, and only with a text they approved.
+  async call(name, arg, ...more) {
     if (name === 'signedOut') return (await this.js('return {out:K.signedOut()}', { what: `see whether the user is signed in on ${this.host}` })).out;
-    if (name === 'article') return (await this.js('await K.settle();return K.article()', { what: `read the page on ${this.host}` })).join('');
+    if (name === 'grow') return this.js(`return K.grow(${Number(arg) || 280})`, { what: 'scroll through the user\'s own page' });
+    if (name === 'member') return (await this.js('return K.member()', { what: `read the user's own page on ${this.host}` })).join('');
+    if (name === 'tap') return this.js(`return K.tap(${JSON.stringify(arg)},${more.map(x => JSON.stringify(x)).join(',')})`, { what: 'open the edit box on the user\'s own LinkedIn page' });
+    if (name === 'put') return this.js(`return K.put(${JSON.stringify(arg)},${more.map(x => JSON.stringify(x)).join(',')},AGAIN)`, { what: 'write the text the user approved in the app into their own LinkedIn page and press Save' });
     if (name === 'links') return (await this.js(`return K.cards(${JSON.stringify(arg)})`, { what: `read the list of jobs on ${this.host}` })).map(x => { const [url, title, ...lines] = x.split('\n'); return { url, title, lines }; });
     throw new Error('Unknown question.');
   }

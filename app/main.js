@@ -66,7 +66,7 @@ function state() {
   const d = desk(), one = (sql, ...a) => d.store.get(sql, ...a).n;
   return { version: VERSION, platform: process.platform, settings: cfg(), plans: planStatus(), planTiers: settings.PLAN_TIERS, designs: Object.entries(require('./resume/designs').DESIGNS).map(([k, t]) => [k, t.label]), efforts: ai.EFFORTS, installedWith: settings.internal(store, 'installedWith'),
     usage: usage.summary(store), probes: settings.internal(store, 'probes'), chat: settings.internal(store, 'chat'), speech: whisper.status(), name: P.contact(d.store).first_name || '',
-    badges: { monitor: one("SELECT COUNT(*) n FROM application WHERE state IN ('needs_you','ready')"), inbox: inbox.todo(d.store), answers: questions.open(d.store).length, profile: P.counts(d.store).waiting },
+    badges: { monitor: one("SELECT COUNT(*) n FROM application WHERE state IN ('needs_you','ready')") + d.monitor.waiting(), inbox: inbox.todo(d.store), answers: questions.open(d.store).length, profile: P.counts(d.store).waiting },
     status: api.status(d), tier: tier(d), chrome: { can: chromeWorks(), on: inChrome(), test: settings.internal(store, 'probes').chrome || null, held: d.autopilot.holdUntil > Date.now() ? d.autopilot.held : '' }, importing: d.progress.import || null, limit: Date.parse(d.store.setting('limitUntil', '')) > Date.now(), practiceUrl: practice.url, dataDir: store.dir, autostartLabel: tnet.autostartLabel, working: [...working] };
 }
 
@@ -151,6 +151,7 @@ function notify(d, kind, x) {
   if (kind === 'ready') { say(up(`${hi}an application waits for your Submit.`)); alarm(); note('Waiting for your Submit', `${x.text}${x.must ? `. ${x.must} step${x.must === 1 ? ' is' : 's are'} yours.` : ''}`, () => open('monitor', x.id)); }
   if (kind === 'waiting' && !quiet()) { say(up(`${hi}${x.n} application${x.n === 1 ? ' waits' : 's wait'} for you.`)); alarm(); note(`${x.n} application${x.n === 1 ? ' waits' : 's wait'} for you`, x.text, () => open('monitor')); }
   if (kind === 'submitted') note('Application sent', x.text, () => open('application', x.id));
+  if (kind === 'linkedin') { say(up(`${hi}LinkedIn needs you.`)); note('LinkedIn needs you', x.text, () => open('linkedin')); }
   if (kind === 'limit') note('Plan limit reached', x.text);
   if (kind === 'allowance') { const up = plans.next(plans.current(store)); say(`${hi}today’s ${x.perDay} applications are used. The next ones open ${x.opensText}.`); note(`Today’s ${x.perDay} applications are used`, `The next ${x.perDay} open ${x.opensText}.${up ? ` Or get ${up.perDay === Infinity ? 'as many as you like' : `${up.perDay} a day`} with ${up.label}, ${up.price}.` : ''}`, () => open('hunt')); }
   if (kind === 'mail_problem') note('An email needs you', x.text, () => open('inbox', x.id));

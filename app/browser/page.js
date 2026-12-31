@@ -150,8 +150,69 @@ function kit() {
   async function go(k, n, again) { if (!once(n, k, again)) { await settle(6000); return look(); } here(get(k)); let left; const moved = new Promise(r => { left = () => r({ moved: true }); window.addEventListener('beforeunload', left, { once: true }); }); press(k); const r = await Promise.race([moved, settle(6000).then(look)]); window.removeEventListener('beforeunload', left); return r; }
   // The form lives in a frame of a known system: open it by itself. Its address never leaves the page.
   function enter(n) { const f = [...document.querySelectorAll('iframe')].filter(shown).map(x => x.src).filter(s => FRAME.test(s))[n]; if (!f) return false; setTimeout(() => { location.href = f; }, 50); return true; }
-  // The whole text of a page, for the LinkedIn helper, and job links of a results page without their search details.
-  const article = () => { const m = text(document.querySelector('main,[role=main],article')); return pieces(m.length > 200 ? m : bodyText(), 22); };
+  // ---- The user's own LinkedIn page (boards/linkedin.js). Its class names change all the time, so everything
+  // here goes by what a person sees: the words, the names of the pencils, the open window and its Save button.
+  const area = () => document.querySelector('main,[role=main]') || document.body;
+  const within = (el, root) => { for (let e = el; e; e = up(e)) if (e === root) return true; return false; };
+  const called = el => (el.getAttribute('aria-label') || text(el)).trim();
+  const plainly = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // Scrolls down once, because the lower parts only load then, and opens texts that were cut off.
+  async function grow(gap = 280) {
+    await settle(6000); const s = [document.scrollingElement, area()].find(b => b && b.scrollHeight > b.clientHeight + 200 && /(auto|scroll|visible)/.test(getComputedStyle(b).overflowY)) || document.scrollingElement;
+    for (let y = 0, i = 0; i < 16 && y < s.scrollHeight; i++) { y += window.innerHeight * 0.85; s.scrollTo(0, y); await nap(gap); }
+    for (const b of every('button')) if (/^((…|\.\.\.) ?(see )?more|see more)$/i.test(text(b)) && shown(b) && within(b, area())) { b.click(); await nap(60); }
+    s.scrollTo(0, 0); await nap(gap); return true;
+  }
+  // The page line by line. LinkedIn writes many lines twice, once for screen readers.
+  function member() {
+    const rows = []; for (const l of area().innerText.split('\n')) { const t = l.replace(/\s+/g, ' ').trim(); if (t && t !== rows[rows.length - 1]) rows.push(t); }
+    const pics = every('img').filter(i => within(i, area())).map(i => i.src), photo = pics.some(s => /profile-(display|framed)photo/.test(s)) ? 'yes' : pics.length ? 'no' : '';
+    return pieces([`@url ${location.origin}${location.pathname}`, `@name ${text(area().querySelector('h1'))}`, `@photo ${photo}`, ...rows].join('\n'), 40);
+  }
+  const PENCIL = { headline: [/\/edit\/(forms\/)?intro/i, /^edit (your )?(intro|profile|introduction)\b/i], about: [/\/edit\/forms\/summary/i, /^(edit|add)\b.{0,12}\b(about|summary)\b/i], skill: [/\/skills?\/edit\/forms\/new|\/edit\/forms\/skill\/new/i, /^add (a )?(new )?skill/i], job: [/\/edit\/forms\/(position\/)?\d+/i, /^edit\b/i] };
+  const BOXES = { headline: /headline/i, about: /\babout\b|summary/i, job: /description/i, skill: /skill/i };
+  function pencil(kind, names) {
+    const [href, label] = PENCIL[kind], l = every('a[href],button,[role=button]').filter(b => shown(b) && within(b, area()) && (href.test(b.getAttribute('href') || '') || label.test(called(b)))); if (kind !== 'job') return l[0] || null;
+    // The pencil of one job: the smallest piece of the page around it that names the job.
+    for (const want of [names, names.slice(0, 1)]) {
+      const has = t => want.every(w => plainly(t).includes(plainly(w))), hits = l.map(b => { if (has(called(b))) return [b, 0]; let e = b; for (let i = 0; e && i < 9 && e !== area(); i++, e = up(e)) if (has(text(e))) return [b, text(e).length]; return null; }).filter(Boolean).sort((a, b) => a[1] - b[1]);
+      if (hits.length && (want.length > 1 || hits.length === 1 || hits[0][1] < hits[1][1])) return hits[0][0];
+    }
+    return null;
+  }
+  const windowOf = () => { const l = every('[role=dialog],dialog[open],[aria-modal=true]').filter(shown); return l[l.length - 1] || area(); };
+  function boxOf(kind) {
+    const w = windowOf(), l = every('textarea,input,[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only],[role=textbox]').filter(e => shown(e) && !e.disabled && within(e, w) && (e.tagName !== 'INPUT' || ['text', 'search'].includes(e.type)));
+    const hit = l.find(e => BOXES[kind].test(`${labelOf(e)} ${e.id} ${e.getAttribute('name') || ''}`)), big = l.filter(e => e.tagName !== 'INPUT'); return hit || (['about', 'job'].includes(kind) && w !== area() && big.length === 1 ? big[0] : null);
+  }
+  const written = el => (el.value !== undefined ? el.value : el.innerText);
+  function pen(el, v) {
+    if (el.value !== undefined) return type(el, v);
+    el.focus(); const s = window.getSelection(), r = document.createRange(); r.selectNodeContents(el); s.removeAllRanges(); s.addRange(r);
+    if (!document.execCommand('insertText', false, v) || plainly(written(el)) !== plainly(v)) { el.textContent = v; fire(el, 'input', 'change'); } return undefined;
+  }
+  const leaving = () => new Promise(r => window.addEventListener('beforeunload', () => r('moved'), { once: true }));
+  // Presses the pencil and waits until its box is there.
+  async function tap(n, kind, names) {
+    if (boxOf(kind)) return 'open'; const b = DID.has(n) ? null : pencil(kind, names); if (!b && !DID.has(n)) return 'none'; const gone = leaving(); if (b) { DID.add(n); here(b); b.scrollIntoView({ block: 'center' }); await nap(150); b.click(); }
+    return Promise.race([gone, (async () => { for (let i = 0; i < 28; i++) { await nap(250); if (boxOf(kind)) return 'open'; } return 'closed'; })()]);
+  }
+  // Writes the text the user approved, presses Save in the same window, and says how that ended. Asked again
+  // with the same number it only answers. After the page changed it touches nothing.
+  async function put(n, kind, v, again) {
+    if (DID.has(n)) { for (let i = 0; i < 60 && !OUT[n]; i++) await nap(250); return OUT[n] || { at: 'moved' }; } if (again) return { at: 'moved' }; DID.add(n); return (OUT[n] = await putIn(kind, v));
+  }
+  async function putIn(kind, v) {
+    let el; for (let i = 0; i < 24 && !(el = boxOf(kind)); i++) await nap(250); if (!el) return { at: 'no_box' };
+    const w = windowOf(), was = plainly(written(el)); el.scrollIntoView({ block: 'center' }); if (was === plainly(v)) return { at: 'same' }; pen(el, v);
+    if (kind === 'skill') { let c; for (let i = 0; i < 12 && !c; i++) { await nap(250); c = choices().find(o => plainly(o.text) === plainly(v)); } if (c) { pick(c.k); await nap(400); } }
+    await nap(300); if (plainly(written(el)) !== plainly(v) && !(kind === 'skill' && plainly(text(w)).includes(plainly(v)))) return { at: 'cut' };
+    // Saving a change must not tell the user's whole network about it.
+    for (const t of every('[role=switch],input[type=checkbox]')) if (within(t, w) && (t.checked || t.getAttribute('aria-checked') === 'true') && /notify|share.{0,40}(network|update)/i.test(labelOf(t))) { (t.labels && t.labels[0] && !shown(t) ? t.labels[0] : t).click(); await nap(150); }
+    const save = every('button,[role=button],input[type=submit]').find(b => shown(b) && within(b, w) && /^save( changes)?$/i.test(text(b) || b.value || '')); if (!save || save.disabled || save.getAttribute('aria-disabled') === 'true') return { at: 'no_save' };
+    const gone = leaving().then(() => ({ at: 'moved' })); save.scrollIntoView({ block: 'center' }); save.click();
+    return Promise.race([gone, (async () => { for (let i = 0; i < 32; i++) { await nap(250); if (!el.isConnected || !shown(el) || !shown(w)) return { at: 'closed' }; const e = every('[role=alert],[class*=error]').find(x => shown(x) && within(x, w) && text(x) && text(x).length < 300); if (e && i > 2) return { at: 'refused', said: text(e) }; } return { at: 'stuck' }; })()]);
+  }
   const cards = pattern => links(pattern).map(l => [short(l.url).split('#')[0], l.title, ...l.lines].map(x => x.replace(/\n/g, ' ').slice(0, 160)).join('\n').slice(0, 950));
   // The words in front of the tab's title tell the user, and front.js, which tab it is.
   const flag = why => { document.title = '● ' + why + ': ' + document.title.replace(/^● [^:]*: /, ''); return true; };
@@ -160,6 +221,6 @@ function kit() {
   const touched = () => !!window.__tnetTouched;
   // Puts "Thank you for applying" in view, so the picture shows it.
   const thanks = re => { const r = new RegExp(re, 'i'), l = every('h1,h2,h3,h4,p,div,span,section,[role=alert],[role=status]').filter(e => shown(e) && r.test(text(e))); const el = l.filter(e => !l.some(x => x !== e && e.contains(x)))[0] || l[l.length - 1]; if (el) el.scrollIntoView({ block: 'center' }); else window.scrollTo(0, 0); return !!el; };
-  return { read, set, choices, pick, press, mark, quiet, links, signedOut, nap, settle, fill, offer, shut, attach, flag, touched, thanks, lines, pack, look, once, fillAll, go, enter, article, cards };
+  return { read, set, choices, pick, press, mark, quiet, links, signedOut, nap, settle, fill, offer, shut, attach, flag, touched, thanks, lines, pack, look, once, fillAll, go, enter, grow, member, tap, put, cards };
 }
 module.exports = { SOURCE: `(${kit.toString()})()` };

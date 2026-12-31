@@ -25,6 +25,8 @@ class Monitor {
     return h;
   }
   page(id) { return this.pages.get(Number(id)) || null; }
+  // Pages outside of applications that wait for the user, such as LinkedIn asking to sign in.
+  waiting() { return [...this.pages.values()].filter(e => !e.appId && /^WAITING FOR YOU: /.test(e.doing)).length; }
   view(desk) {
     const { store, applier, autopilot } = desk, busy = e => applier.running === e.appId || applier.sending.has(e.appId);
     const rows = store.all("SELECT a.*, j.title, j.company, j.apply_url, s.name source_name, s.user_submits, (SELECT MAX(id) FROM application_event e WHERE e.application_id=a.id AND e.kind='unclear') unclear, (SELECT MAX(id) FROM application_event e WHERE e.application_id=a.id AND e.kind IN ('ready','queued')) fresh FROM application a JOIN job j ON j.id=a.job_id LEFT JOIN source s ON s.id=a.source_id WHERE a.state IN ('queued','tailoring','filling','submitting','needs_answer','needs_you','ready') ORDER BY a.created_at, a.rowid");
@@ -37,7 +39,7 @@ class Monitor {
     });
     return {
       waits, now: rows.filter(a => applier.running === a.id || applier.sending.has(a.id)).map(app), line: rows.filter(a => a.state === 'queued' && applier.running !== a.id).map(a => ({ ...app(a), why: autopilot.whyWaits(a) })),
-      others: [...this.pages.values()].filter(e => !e.appId).map(({ h, ...e }) => ({ ...e, host: h.host || e.host || '', keep: !!h.keep })), tabs: this.pages.size, chrome: [...this.pages.values()].filter(e => e.chrome).length, working: [...this.pages.values()].some(busy),
+      others: [...this.pages.values()].filter(e => !e.appId).map(({ h, ...e }) => ({ ...e, host: h.host || e.host || '', keep: !!h.keep, wait: (e.doing.match(/^WAITING FOR YOU: (.*)/s) || [])[1] || '' })), tabs: this.pages.size, chrome: [...this.pages.values()].filter(e => e.chrome).length, working: [...this.pages.values()].some(busy),
       past: this.past.map(e => { const a = e.appId && store.get('SELECT state, confirmation FROM application WHERE id=?', e.appId); return { id: e.id, title: e.title, site: e.host || e.site, closed: e.closed, appId: e.appId, state: a?.state || '', label: a ? STATES[a.state] : '', sent: !!a && SENT.includes(a.state) }; }),
     };
   }
