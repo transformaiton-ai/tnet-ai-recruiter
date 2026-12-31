@@ -2,6 +2,7 @@
 // columns, pictures or header text, because screening software loses those.
 const { deflateRawSync, crc32 } = require('node:zlib');
 const { TEMPLATES } = require('./layout');
+const { inOrder } = require('./designs');
 
 function zip(files) {
   const parts = [], central = []; let at = 0;
@@ -21,8 +22,8 @@ const run = (text, props = '') => `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''
 const para = (style, inner, extra = '') => `<w:p><w:pPr><w:pStyle w:val="${style}"/>${extra}</w:pPr>${inner}</w:p>`;
 
 function docx(blocks, template = 'classic', { title = 'Resume', author = '' } = {}) {
-  const t = TEMPLATES[template] || TEMPLATES.classic, tight = template === 'compact', half = n => Math.round(n * 2), right = tight ? 10368 : 9936;
-  const body = blocks.map(b => {
+  const t = TEMPLATES[template] || TEMPLATES.classic, tight = !!t.tight, half = n => Math.round(n * 2), twips = n => Math.round(n * 1440), margin = [twips(t.margin[0]), twips(t.side ? 0.8 : t.margin[1])], right = 12240 - 2 * margin[1];
+  const body = inOrder(blocks, template).map(b => {
     if (b.t === 'name') return para('Title', run(b.text));
     if (b.t === 'headline') return para('Subtitle', run(b.text));
     if (b.t === 'contact') return para('Contact', run(b.text));
@@ -33,7 +34,10 @@ function docx(blocks, template = 'classic', { title = 'Resume', author = '' } = 
     if (b.t === 'skills') return para('Normal', (b.label ? run(b.label + ': ', '<w:b/>') : '') + run(b.text));
     return para('Normal', run(b.text));
   }).join('');
-  const jc = t.center ? '<w:jc w:val="center"/>' : '', margin = tight ? [790, 936] : [1008, 1152];
+  const jc = t.top === 'center' ? '<w:jc w:val="center"/>' : '', color = t.black ? '111111' : t.accent, face = t.headFont === t.font ? '' : `<w:rFonts w:ascii="${t.headFont}" w:hAnsi="${t.headFont}" w:cs="${t.headFont}"/>`;
+  // The headings of the design, as far as Word can draw them without tables or text boxes.
+  const line = (side, sz, space = 1, val = 'single') => `<w:${side} w:val="${val}" w:sz="${sz}" w:space="${space}" w:color="${t.accent}"/>`, caps = '<w:caps/><w:spacing w:val="12"/>', H = { caps: [line('bottom', 6), caps], plaincaps: ['', caps], small: [line('bottom', 4), '<w:smallCaps/>'], double: [line('top', 4) + line('bottom', 4), caps, '<w:jc w:val="center"/>'], plain: ['', ''], side: [line('top', 6, 4), ''], topline: [line('top', 12, 4), ''], under: [line('bottom', 6), ''], fill: ['', caps, '', t.accent], bar: [line('left', 36, 6), ''], code: [line('bottom', 6, 1, 'dashed'), ''], tint: ['', '', '', 'F0ECF6'], big: ['', ''], airy: [line('bottom', 4), caps] }[t.heads] || [line('bottom', 6), ''];
+  const top = t.top === 'band' ? `<w:shd w:val="clear" w:color="auto" w:fill="${t.accent}"/>` : '', white = top ? '<w:color w:val="FFFFFF"/>' : '';
   const style = (id, name, ppr, rpr, extra = '') => `<w:style w:type="paragraph" ${extra} w:styleId="${id}"><w:name w:val="${name}"/>${id === 'Normal' ? '' : '<w:basedOn w:val="Normal"/>'}<w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
   const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', now = new Date().toISOString().slice(0, 19) + 'Z';
   return zip([
@@ -42,8 +46,8 @@ function docx(blocks, template = 'classic', { title = 'Resume', author = '' } = 
     ['word/_rels/document.xml.rels', head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>'],
     ['word/document.xml', head + `<w:document ${ns}><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="${margin[0]}" w:right="${margin[1]}" w:bottom="${margin[0]}" w:left="${margin[1]}" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`],
     ['word/styles.xml', head + `<w:styles ${ns}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${t.font}" w:hAnsi="${t.font}" w:cs="${t.font}"/><w:sz w:val="${half(t.size)}"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="${tight ? 20 : 40}" w:line="${tight ? 252 : 264}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`
-      + style('Normal', 'Normal', '', '', 'w:default="1"') + style('Title', 'Title', `<w:spacing w:after="20"/>${jc}`, `<w:b/><w:color w:val="${t.accent}"/><w:sz w:val="${half(tight ? 17 : 21)}"/>`) + style('Subtitle', 'Subtitle', `<w:spacing w:after="20"/>${jc}`, `<w:sz w:val="${half(t.size + 1.5)}"/>`) + style('Contact', 'Contact', jc, '')
-      + style('Heading1', 'heading 1', `<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="${t.accent}"/></w:pBdr><w:spacing w:before="${tight ? 160 : 240}" w:after="${tight ? 40 : 80}"/><w:outlineLvl w:val="0"/>`, `<w:b/><w:color w:val="${t.accent}"/><w:sz w:val="${half(t.size + 1.5)}"/>`)
+      + style('Normal', 'Normal', '', '', 'w:default="1"') + style('Title', 'Title', `${top}<w:spacing w:after="${top ? 0 : 20}"/>${jc}`, `${face}${t.light ? '' : '<w:b/>'}${white || `<w:color w:val="${color}"/>`}<w:sz w:val="${half(t.name)}"/>`) + style('Subtitle', 'Subtitle', `${top}<w:spacing w:after="${top ? 0 : 20}"/>${jc}`, `${white}<w:sz w:val="${half(t.size + 1.5)}"/>`) + style('Contact', 'Contact', top + jc, white)
+      + style('Heading1', 'heading 1', `<w:keepNext/>${H[0] ? `<w:pBdr>${H[0]}</w:pBdr>` : ''}${H[3] ? `<w:shd w:val="clear" w:color="auto" w:fill="${H[3]}"/>` : ''}<w:spacing w:before="${tight ? 160 : 240}" w:after="${tight ? 40 : 80}"/>${H[2] || ''}<w:outlineLvl w:val="0"/>`, `${face}<w:b/>${H[1].replace(/<w:spacing[^>]*>/, '')}<w:color w:val="${t.heads === 'fill' ? 'FFFFFF' : t.accent}"/>${/spacing/.test(H[1]) ? '<w:spacing w:val="12"/>' : ''}<w:sz w:val="${half(t.size + (t.heads === 'big' ? 4 : 1.5))}"/>`)
       + style('Role', 'Role', `<w:keepNext/><w:spacing w:before="${tight ? 80 : 140}" w:after="0"/>`, '') + style('Company', 'Company', '<w:keepNext/>', '<w:i/>') + style('ListBullet', 'List Bullet', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>', '') + '</w:styles>'],
     ['word/numbering.xml', head + `<w:numbering ${ns}><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="300" w:hanging="220"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`],
     ['docProps/core.xml', head + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${x(title)}</dc:title><dc:creator>${x(author)}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created></cp:coreProperties>`],

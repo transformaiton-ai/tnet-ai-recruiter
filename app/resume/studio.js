@@ -8,6 +8,7 @@ const P = require('../profile/profile');
 const G = require('./guard');
 const T = require('./terms');
 const L = require('./layout');
+const D = require('./designs');
 const K = require('./keywords');
 const { docx } = require('./docx');
 const { parseCheck } = require('./parse-check');
@@ -147,6 +148,8 @@ ${data('JOB POSTING', `${job.title} at ${job.company}\n${job.description_md}`, 1
 
 async function finish(ctx, raw, p, b, f, { kind, name, template, target, creativity, jobId = null, parent = null, ex = null }) {
   const { store } = ctx, first = repair(raw, p, b, { short: f, creativity, target }), second = await doubleCheck(ctx, first.content, p, b);
+  // What the posting asks for and the user has, but the AI forgot, still goes into the skills.
+  if (ex) { const c = second.content, fits = K.coverage(ex, L.plain(L.layout(c, p)), b.pad).suggest.map(w => p.facts.find(x => ['skill', 'tool'].includes(x.kind) && T.has(T.pad(x.label), w))).filter(Boolean), big = [...c.skills].sort((x, y) => y.items.length - x.items.length)[0]; for (const x of new Set(fits)) if (big && !c.skills.some(g => g.items.some(i => T.key(i.label) === T.key(x.label)))) big.items.push({ label: x.label, ref: x.id }); second.check.print = print(c); }
   const id = uid('resume'), blocks = L.layout(second.content, p);
   store.run('INSERT INTO resume (id,kind,parent_id,job_id,template,creativity,content_json,keyword_score,truth_check,created_at,name,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', id, kind, parent, jobId, template || ctx.settings().template, creativity, JSON.stringify(second.content), ex ? K.coverage(ex, L.plain(blocks), b.pad).score : null, JSON.stringify({ ...second.check, notes: [...first.notes, ...second.notes] }), now(), clean(name, 160), now());
   return get(store, id);
@@ -161,7 +164,7 @@ const all = store => store.all('SELECT id,kind,parent_id,job_id,template,creativ
 function get(store, id) {
   const r = row(store, id), content = parse(r.content_json, {}), p = P.verified(store), b = G.basis(p), blocks = L.layout(content, p), check = parse(r.truth_check, {}), job = r.job_id ? store.get('SELECT * FROM job WHERE id=?', r.job_id) : null;
   const issues = G.resumeIssues(content, b).concat(check.print === print(content) ? check.issues || [] : []);
-  return { ...r, content_json: undefined, content, blocks, issues, style: G.resumeStyle(content), checked: check.print === print(content) ? check : { ...check, stale: true }, notes: check.notes || [], html: L.html(blocks, r.template),
+  return { ...r, content_json: undefined, content, blocks, issues, style: G.resumeStyle(content), checked: check.print === print(content) ? check : { ...check, stale: true }, notes: check.notes || [], html: L.html(blocks, r.template), sheet: D.arrange(blocks, r.template), beside: D.menu()[r.template]?.beside || false, initials: L.initials(blocks.find(x => x.t === 'name')?.text),
     keywords: job ? K.coverage(parse(job.extract_json, null) || K.fromRules(job), L.plain(blocks), b.pad) : null, job: job && { id: job.id, title: job.title, company: job.company }, files: { docx: r.docx_path && fs.existsSync(r.docx_path) ? r.docx_path : null, pdf: r.pdf_path && fs.existsSync(r.pdf_path) ? r.pdf_path : null }, export: check.export || null };
 }
 
@@ -177,6 +180,8 @@ function edit(store, id, at, text) {
   save(store, id, c); return get(store, id);
 }
 function save(store, id, content) { store.run('UPDATE resume SET content_json=?, docx_path=NULL, pdf_path=NULL, parse_score=NULL, updated_at=? WHERE id=?', JSON.stringify(content), now(), id); }
+// The same resume in every design, for the page where you choose one.
+function gallery(store, id) { const r = get(store, id); return Object.fromEntries(Object.keys(D.DESIGNS).map(k => [k, D.arrange(r.blocks, k)])); }
 function setTemplate(store, id, template) { if (!L.TEMPLATES[template]) throw new Error('Unknown design.'); row(store, id); store.run('UPDATE resume SET template=?, docx_path=NULL, pdf_path=NULL, parse_score=NULL WHERE id=?', template, id); return get(store, id); }
 
 // "This is true": the user's own statement becomes a confirmed fact, and the sentence points to it.
@@ -217,9 +222,10 @@ async function exportFiles(ctx, id) {
   const dir = path.join(ctx.dir, 'resumes', id), base = fileName(p, r.content.headline); fs.mkdirSync(dir, { recursive: true });
   const word = path.join(dir, base + '.docx'), pdf = path.join(dir, base + '.pdf'), out = {};
   fs.writeFileSync(word, docx(r.blocks, r.template, { title: r.content.headline, author: `${p.contact.first_name} ${p.contact.last_name}` }));
-  out.docx = await parseCheck(fs.readFileSync(word), word, r.blocks);
-  if (ctx.pdf) { fs.writeFileSync(pdf, await ctx.pdf(L.html(r.blocks, r.template, { title: r.content.headline }))); out.pdf = await parseCheck(fs.readFileSync(pdf), pdf, r.blocks); }
-  const score = Math.min(...Object.values(out).map(x => x.score)), check = parse(row(store, id).truth_check, {});
+  out.docx = await parseCheck(fs.readFileSync(word), word, D.inOrder(r.blocks, r.template));
+  if (ctx.pdf) { fs.writeFileSync(pdf, await ctx.pdf(L.html(r.blocks, r.template, { title: r.content.headline }))); out.pdf = await parseCheck(fs.readFileSync(pdf), pdf, D.inOrder(r.blocks, r.template)); }
+  // Forms get the Word file, which always has one column. A PDF in two columns is for people, so it does not count here.
+  const score = Math.min(...Object.entries(out).filter(([k]) => k === 'docx' || !L.TEMPLATES[r.template]?.side).map(([, x]) => x.score)), check = parse(row(store, id).truth_check, {});
   store.run('UPDATE resume SET docx_path=?, pdf_path=?, parse_score=?, truth_check=? WHERE id=?', word, ctx.pdf ? pdf : null, score, JSON.stringify({ ...check, export: out }), id);
   return get(store, id);
 }
@@ -250,4 +256,4 @@ ${data('JOB POSTING', `${job.title} at ${job.company}\n${job.description_md}`, 1
 // A letter the user edited: numbers, skills and names still have to be true.
 const letterIssues = (store, text, job) => G.check(long(text, 6000), [], G.basis(P.verified(store)), { loose: true, allow: job ? `${job.title} ${job.company} ${job.location} ${job.description_md}` : '' });
 
-module.exports = { LEVELS, TEMPLATES: L.TEMPLATES, makeMaster, tailor, repair, secondLook, get, all, edit, setTemplate, confirmText, recheck, remove, exportFiles, letter, letterIssues, latestMaster, profileOrStop, fileName, getJob };
+module.exports = { RULES, save, LEVELS, TEMPLATES: L.TEMPLATES, makeMaster, tailor, repair, secondLook, get, all, edit, gallery, setTemplate, confirmText, recheck, remove, exportFiles, letter, letterIssues, latestMaster, profileOrStop, fileName, getJob };

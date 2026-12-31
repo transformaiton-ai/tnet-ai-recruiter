@@ -3,7 +3,6 @@ const assert = require('node:assert/strict');
 const P = require('../app/profile/profile');
 const interview = require('../app/profile/interview');
 const review = require('../app/profile/review');
-const rank = require('../app/resume/score');
 const routes = require('../app/profile/routes');
 const { importResume } = require('../app/profile/extract');
 const qa = require('../app/qa/library');
@@ -75,12 +74,6 @@ test('after a resume is read, each part is confirmed on its own, and only then t
   review.confirm(s, 'jobs'); assert.equal(P.read(s).facts.find(f => f.label === 'SQL').verified, 0, 'one part at a time'); review.confirm(s, 'skills'); review.confirm(s, 'education'); contactOk(s); v = review.view(s); assert.equal(v.ready, true); assert.equal(v.why, '');
   P.addFact(s, { kind: 'achievement', label: 'Something new' }, { source: 'interview', ref: id }); assert.equal(review.view(s).ready, true, 'what the interview adds does not close it again');
 });
-test('the resume score is counted the same way every time and says what to fix', () => {
-  const good = rank.score({ contact: { first_name: 'S', last_name: 'R', email: 'a', phone: '1', city: 'c', linkedin_url: 'l' }, bullets: ['Built 850 tests', 'Cut checks to 4 hours', 'Led 4 engineers', 'Set up the pipeline'], recent: 4, skills: 12, words: 420, layout: [], headline: 'QA Lead', target: 'QA Lead' });
-  const weak = rank.score({ contact: { first_name: 'S', last_name: 'R' }, bullets: ['Responsible for testing'], recent: 1, skills: 2, words: 120, layout: ['tables', 'columns'], headline: '', target: 'QA Lead' });
-  assert.ok(good.score >= 90, String(good.score)); assert.equal(good.fixes.length, 0); assert.ok(weak.score < 35, String(weak.score)); assert.equal(weak.fixes.length, 4); assert.match(weak.parts.find(p => p.id === 'readable').fix, /tables/); assert.equal(good.parts.reduce((n, p) => n + p.of, 0), 100);
-});
-
 test('routes cite confirmed facts only, and pay always has a source', async t => {
   const s = tempStore(t), p = samProfile(s), one = x => ({ title: 'QA Automation Lead', why: 'You led 4 engineers.', fact_ids: [p.facts[0].id, 'fact_made_up'], soc: '15-1253', est_low: 1, est_high: 2, gaps: [], search_titles: ['QA Lead', 'Test Lead'], ...x });
   const brain = fakeBrain({ routes: { routes: [one(), one({ title: 'Test Architect' }), one({ title: 'Invented', fact_ids: ['nope'] })] } });

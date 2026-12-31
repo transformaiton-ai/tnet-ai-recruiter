@@ -5,6 +5,7 @@ const studio = require('../app/resume/studio');
 const G = require('../app/resume/guard');
 const T = require('../app/resume/terms');
 const L = require('../app/resume/layout');
+const D = require('../app/resume/designs');
 const K = require('../app/resume/keywords');
 const P = require('../app/profile/profile');
 const { docx } = require('../app/resume/docx');
@@ -56,9 +57,9 @@ test('an edit is looked at again before it leaves, and a used resume cannot be d
   store.run('INSERT INTO application (id,job_id,resume_id) VALUES (?,?,?)', 'a', 'j1', r.id); assert.throws(() => studio.remove(store, r.id), /record of what was sent/);
 });
 
-test('all three designs survive a screening program, and bad layouts are caught', async t => {
+test('every design survives a screening program, and bad layouts are caught', async t => {
   const { ctx } = setup(t), r = await studio.makeMaster(ctx);
-  for (const design of Object.keys(L.TEMPLATES)) { const c = await parseCheck(docx(r.blocks, design), 'x.docx', r.blocks); assert.equal(c.score, 100, design + ': ' + c.fixes.join(' ')); }
+  for (const design of Object.keys(L.TEMPLATES)) { const c = await parseCheck(docx(r.blocks, design), 'x.docx', D.inOrder(r.blocks, design)); assert.equal(c.score, 100, design + ': ' + c.fixes.join(' ')); }
   const xml = readDocx(docx(r.blocks, 'classic')); assert.deepEqual(xml.layout, []); assert.equal(xml.headerText, '');
   const wrong = await parseCheck(docx([...r.blocks].reverse(), 'classic'), 'x.docx', r.blocks); assert.ok(wrong.score < 60);
   assert.ok(!/<table|position:|column/.test(r.html)); assert.ok(!/<script/.test(L.html([{ t: 'para', text: '<script>alert(1)</script>' }])));

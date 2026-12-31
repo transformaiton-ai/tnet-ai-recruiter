@@ -2,12 +2,9 @@
 // list, so what the user sees is what gets sent. Names, titles, employers and dates always come from the
 // confirmed profile here, never from the AI.
 const { monthOf, newestFirst } = require('../profile/profile');
+const D = require('./designs');
 
-const TEMPLATES = {
-  classic: { label: 'Classic', font: 'Georgia', stack: "Georgia, 'Times New Roman', serif", accent: '222222', size: 10.5, center: true },
-  modern: { label: 'Modern', font: 'Calibri', stack: "Calibri, Carlito, 'Helvetica Neue', Arial, sans-serif", accent: '1F5C66', size: 11, center: false },
-  compact: { label: 'Compact', font: 'Arial', stack: "Arial, 'Helvetica Neue', sans-serif", accent: '333333', size: 9.5, center: false },
-};
+const TEMPLATES = D.DESIGNS;
 const short = url => String(url || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 
 function layout(content, profile) {
@@ -39,28 +36,23 @@ const plain = blocks => blocks.map(b => (b.t === 'skills' && b.label ? `${b.labe
 const asText = blocks => blocks.map(b => (b.t === 'heading' ? `\n${b.text.toUpperCase()}` : b.t === 'bullet' ? `- ${b.text}` : b.t === 'role' ? `\n${[b.text, b.right].filter(Boolean).join(', ')}` : b.t === 'skills' && b.label ? `${b.label}: ${b.text}` : b.text)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 
 const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const inline = b => (b.t === 'skills' ? `<p>${b.label ? `<b>${esc(b.label)}:</b> ` : ''}${esc(b.text)}</p>` : b.t === 'company' ? `<p class="r-company">${esc(b.text)}</p>` : b.t === 'role' ? `<p class="r-role"><b>${esc(b.text)}</b> <span>${esc(b.right)}</span></p>` : `<p>${esc(b.text)}</p>`);
+const run = l => { let out = '', open = false; for (const b of l) { if (b.t === 'bullet') { out += (open ? '' : '<ul>') + `<li>${esc(b.text)}</li>`; open = true; continue; } if (open) out += '</ul>'; open = false; out += b.job ? `<div class="r-job">${run(b.job)}</div>` : inline(b); } return out + (open ? '</ul>' : ''); };
+const contactLine = text => `<p class="r-contact">${text.split(' | ').map(x => `<span>${esc(x)}</span>`).join('<i> | </i>')}</p>`;
+const initials = name => String(name || '').split(/\s+/).filter(Boolean).map(w => w[0]).filter((_, i, a) => !i || i === a.length - 1).join('').toUpperCase();
 function html(blocks, template = 'classic', { title = 'Resume', photo = '' } = {}) {
-  const t = TEMPLATES[template] || TEMPLATES.classic;
-  let body = '', list = false;
-  const end = () => { if (list) { body += '</ul>'; list = false; } };
-  for (const b of blocks) {
-    if (b.t === 'bullet') { if (!list) { body += '<ul>'; list = true; } body += `<li>${esc(b.text)}</li>`; continue; }
-    end();
-    body += b.t === 'name' ? `<h1>${esc(b.text)}</h1>` : b.t === 'headline' ? `<p class="headline">${esc(b.text)}</p>` : b.t === 'contact' ? `<p class="contact">${esc(b.text)}</p>` : b.t === 'heading' ? `<h2>${esc(b.text)}</h2>` : b.t === 'role' ? `<p class="role"><b>${esc(b.text)}</b> <span>${esc(b.right)}</span></p>` : b.t === 'company' ? `<p class="company">${esc(b.text)}</p>` : b.t === 'skills' ? `<p>${b.label ? `<b>${esc(b.label)}:</b> ` : ''}${esc(b.text)}</p>` : `<p>${esc(b.text)}</p>`;
-  }
-  end();
-  const s = t.size, tight = template === 'compact';
+  const key = TEMPLATES[template] ? template : 'classic', t = TEMPLATES[key], a = D.arrange(blocks, key), aside = !!t.side && !!(a.side.length || a.main.length), section = s => `<section class="r-sec" data-h="${esc(s.title)}">${s.title ? `<h2 class="r-h">${esc(s.title)}</h2>` : ''}<div class="r-body">${run(s.parts)}</div></section>`;
+  const contact = a.top.contact ? contactLine(a.top.contact.text) : '', beside = aside && t.top !== 'band', face = photo ? `<img class="r-photo" src="${photo}" alt="">` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${photo ? '; img-src data:' : ''}"><title>${esc(title)}</title><style>
-@page{size:Letter;margin:${tight ? '0.55in 0.65in' : '0.7in 0.8in'}}*{box-sizing:border-box}body{margin:0;font:${s}pt/${tight ? 1.28 : 1.36} ${t.stack};color:#1b1b1b;background:#fff}
-h1{margin:0;font-size:${tight ? 17 : 21}pt;line-height:1.15;color:#${t.accent};${t.center ? 'text-align:center;' : ''}}.headline{margin:2pt 0 0;font-size:${s + 1.5}pt;${t.center ? 'text-align:center;' : ''}}.contact{margin:3pt 0 0;${t.center ? 'text-align:center;' : ''}}
-h2{margin:${tight ? 8 : 12}pt 0 ${tight ? 2 : 4}pt;padding-bottom:1pt;border-bottom:0.75pt solid #${t.accent};font-size:${s + 1.5}pt;color:#${t.accent};break-after:avoid}p{margin:0 0 ${tight ? 1 : 2}pt}
-.role{margin-top:${tight ? 4 : 7}pt;display:flex;justify-content:space-between;gap:12pt;break-after:avoid}.role span{white-space:nowrap}.company{break-after:avoid;font-style:italic}ul{margin:${tight ? 1 : 2}pt 0 0;padding-left:14pt}li{margin:0 0 ${tight ? 1 : 2}pt;break-inside:avoid}
-.photo{float:right;width:1in;height:1in;margin:0 0 6pt 12pt;border-radius:6pt}
-</style></head><body>${photo ? `<img class="photo" src="${photo}" alt="">` : ''}${body}</body></html>`;
+${D.page(key)}
+${D.css(key)}
+</style></head><body><div class="d-${key}"><header class="r-top">${beside ? '' : face}${a.top.name ? `<h1 class="r-name">${esc(a.top.name.text)}</h1>` : ''}${a.top.headline ? `<p class="r-headline">${esc(a.top.headline.text)}</p>` : ''}${beside ? '' : contact}</header><main class="r-main">${a.main.map(section).join('')}</main>${aside ? `<aside class="r-side" data-initials="${esc(initials(a.top.name?.text))}">${beside ? face : ''}${beside ? `<section class="r-sec"><h2 class="r-h">Contact</h2><div class="r-body">${contact}</div></section>` : ''}${a.side.map(section).join('')}</aside>` : ''}</div></body></html>`;
 }
 // A letter uses the same fonts, with the contact line on top.
 function letterHtml(letter, profile, template) {
   const c = profile.contact, blocks = [{ t: 'name', text: [c.first_name, c.last_name].filter(Boolean).join(' ') }, { t: 'contact', text: [c.phone, c.email].filter(Boolean).join(' | ') }];
-  return html(blocks, template, { title: 'Cover letter' }).replace('</body>', `<div style="margin-top:20pt">${letter.split(/\n{2,}/).map(p => `<p style="margin-bottom:9pt">${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}</div></body>`);
+  return html(blocks, plainOf(template), { title: 'Cover letter' }).replace('</main>', `<div style="margin-top:20pt">${letter.split(/\n{2,}/).map(p => `<p style="margin-bottom:9pt">${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}</div></main>`);
 }
-module.exports = { TEMPLATES, layout, plain, asText, html, letterHtml };
+// A letter has nothing to put into a second column.
+const plainOf = key => (TEMPLATES[key]?.side ? 'modern' : key);
+module.exports = { TEMPLATES, layout, plain, asText, html, letterHtml, initials };

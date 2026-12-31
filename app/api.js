@@ -13,12 +13,13 @@ const review = require('./profile/review');
 const photo = require('./profile/photo');
 const linkedin = require('./boards/linkedin');
 const rank = require('./resume/score');
+const ranker = require('./resume/ranker');
 const daily = require('./apply/daily');
 const routes = require('./profile/routes');
 const jobsFinder = require('./profile/jobsfinder');
 const { readResume } = require('./profile/import');
 const { RESUME } = require('./practice/sample');
-const studio = require('./resume/studio');
+const studio = require('./resume/studio'), designs = require('./resume/designs');
 const T = require('./resume/terms');
 const qa = require('./qa/library');
 const questions = require('./qa/questions');
@@ -54,7 +55,7 @@ function better(d) {
 }
 const importScore = d => rank.ofImport(P.read(d.store), d.store.setting('importedResume', null));
 const profile = d => ({ review: review.view(d.store), sheet: career.sheet(d.store), photo: photo.url(d), imported: d.store.setting('importedResume', null), score: importScore(d), masterScore: masterScore(d), better: better(d), linkedin: linkedin.view(d.store), contact: P.contact(d.store), ready: P.contactReady(d.store), ...P.read(d.store), counts: P.counts(d.store), kinds: P.KINDS, interview: { open: career.open(d.store), progress: career.progress(d.store), last: career.turns(d.store).filter(t => t.answered_at && !t.skipped).slice(-6) }, routes: routes.all(d.store), jobsFinder: !d.practice && jobsFinder.available(), jobsFinderResume: !!P.pref(d.store, 'jobs_finder_resume'), sample: RESUME });
-const masterScore = d => { const m = studio.latestMaster(d.store); return m ? rank.ofResume(studio.get(d.store, m.id), P.verified(d.store)) : null; };
+const masterScore = d => { const m = studio.latestMaster(d.store); return m ? ranker.measure(d.store, studio.get(d.store, m.id)) : null; };
 const status = d => { const s = d.ctx.settings(), batch = d.autopilot.batchView(); return { on: s.autopilot, text: d.applier.running ? 'Working' : d.autopilot.gate() || (s.autopilot || batch ? d.autopilot.status : 'Off'), running: d.applier.running, today: allowance.view(d.ctx).used, quota: autopilot.quotaOf(d.ctx), batch, last: d.autopilot.batchView(d.store.setting('lastBatch', null)), mode: s.applyMode, stops: d.store.setting('siteStops', {}) }; };
 
 // What the user can set right on Job hunt. The same answers as in the Career profile.
@@ -66,7 +67,7 @@ const SCREENS = {
     return { better: better(d), morning: m && m.day === localDay() ? m : null, review: review.view(d.store), daily: daily.size(d) ? daily.build(d).jobs.length : 0, profile: { ready: P.contactReady(d.store), ...c }, interviewLeft: g.reduce((x, p) => x + p.left, 0), routes: routes.all(d.store).filter(r => r.chosen).map(r => r.title), wanted: hunt.searches(d.store), master: !!studio.latestMaster(d.store), hunted: d.store.setting('lastHunt', null)?.at || null, digest: hunt.digest(d.store).map(hunt.view), ready: n(['ready']), needs: n(['needs_answer', 'needs_you']), submitted: n(apply.SENT), autopilot: status(d), questions: questions.open(d.store), drafts: inbox.todo(d.store), interviews: Cal.all(d.store).filter(i => ['booked', 'moved'].includes(i.status) && Date.parse(i.ends_at) > Date.now()).slice(0, 3), log: d.store.all('SELECT at, kind, text FROM run_log WHERE at>=? ORDER BY id DESC LIMIT 12', dayStart()) };
   },
   profile,
-  resume: (d, id) => { const list = studio.all(d.store).map(r => ({ ...r, job: r.job_id ? d.store.get('SELECT title, company FROM job WHERE id=?', r.job_id) : null })), pick = id && list.some(r => r.id === id) ? id : list[0]?.id; return { list, current: pick ? scored(d, studio.get(d.store, pick)) : null, photo: !!photo.url(d), better: better(d), templates: studio.TEMPLATES, levels: studio.LEVELS, ready: P.contactReady(d.store) && P.counts(d.store).roles > 0 }; },
+  resume: (d, id) => { const list = studio.all(d.store).map(r => ({ ...r, job: r.job_id ? d.store.get('SELECT title, company FROM job WHERE id=?', r.job_id) : null })), pick = id && list.some(r => r.id === id) ? id : list[0]?.id; return { list, current: pick ? scored(d, studio.get(d.store, pick)) : null, photo: !!photo.url(d), better: better(d), templates: designs.menu(), levels: studio.LEVELS, ready: P.contactReady(d.store) && P.counts(d.store).roles > 0 }; },
   boards: d => boards.view(d.store),
   linkedin: d => ({ ...linkedin.view(d.store), photo: photo.url(d), ready: review.view(d.store).ready }),
   hunt: d => ({ ...hunt.board(d.store), criteria: hunt.criteria(d.store), sheet: career.sheet(d.store).filter(x => CRITERIA.includes(x.key)), daily: daily.build(d), ready: review.view(d.store), progress: d.progress.hunt || '', on: sources.list(d.store).filter(s => s.enabled_search && !s.locked).length }),
@@ -109,7 +110,7 @@ const quick = {
   'career:reopen': (d, phase) => career.reopen(d.store, phase),
   'routes:choose': (d, id, on) => routes.choose(d.store, id, on),
   'jobsfinder:import': d => jobsFinder.run(d.store),
-  'resume:edit': (d, id, at, text) => studio.edit(d.store, id, at, text), 'resume:template': (d, id, t) => studio.setTemplate(d.store, id, t), 'resume:confirm': (d, id, at) => studio.confirmText(d.store, id, at), 'resume:remove': (d, id) => studio.remove(d.store, id),
+  'resume:edit': (d, id, at, text) => studio.edit(d.store, id, at, text), 'resume:template': (d, id, t) => studio.setTemplate(d.store, id, t), 'resume:gallery': (d, id) => studio.gallery(d.store, id), 'resume:css': () => designs.allCss(), 'resume:confirm': (d, id, at) => studio.confirmText(d.store, id, at), 'resume:remove': (d, id) => studio.remove(d.store, id), 'resume:rankSkip': (d, id, n) => ranker.skip(d.store, id, n),
   'boards:set': (d, id, action, on) => sources.setEnabled(d.store, id, action, !!on), 'boards:cap': (d, id, n) => sources.setCap(d.store, id, Number(n)), 'boards:accept': (d, id) => sources.acceptGate(d.store, id), 'boards:withdraw': (d, id) => sources.withdrawGate(d.store, id),
   'boards:company': (d, url) => hunt.addBoard(d.store, url), 'boards:companyRemove': (d, key) => hunt.removeBoard(d.store, key), 'boards:companyOn': (d, key, on) => { const off = hunt.boardsOff(d.store); if (on) off.delete(key); else off.add(key); d.store.saveSetting('boardsOff', [...off]); },
   'boards:approve': (d, id, c) => boards.save(d.store, id, c),
@@ -141,7 +142,7 @@ const work = {
   'linkedin:scan': ['site', d => linkedin.scan(d.ctx)], 'linkedin:suggest': ['linkedin', d => linkedin.suggest(d.ctx)], 'linkedin:fill': ['site', (d, id) => linkedin.fill(d.ctx, id)],
   'career:next': ['interview', d => career.next(d.store, d.ctx.brain)], 'career:answer': ['interview', (d, id, text) => career.answer(d.store, d.ctx.brain, id, text)], 'career:skip': ['interview', (d, id, scope) => career.skip(d.store, d.ctx.brain, id, scope)],
   'routes:build': ['routes', d => { const r = review.view(d.store); if (!r.ready) throw new Error(r.why); const cache = settings.internal(d.live, 'blsCache'); return routes.build(d.store, d.ctx.brain, { cache }).finally(() => settings.setInternal(d.live, 'blsCache', cache)); }],
-  'resume:master': ['resume', (d, template) => studio.makeMaster(d.ctx, { template })], 'resume:tailor': ['resume', (d, jobId, creativity) => studio.tailor(d.ctx, jobId, { creativity })], 'resume:recheck': ['files', (d, id) => studio.recheck(d.ctx, id)], 'resume:export': ['files', (d, id) => studio.exportFiles(d.ctx, id)],
+  'resume:master': ['resume', (d, template) => studio.makeMaster(d.ctx, { template })], 'resume:tailor': ['resume', (d, jobId, creativity) => studio.tailor(d.ctx, jobId, { creativity })], 'resume:rank': ['resume', (d, id) => ranker.advise(d.ctx, id)], 'resume:rankApply': ['resume', (d, id, picked) => ranker.apply(d.ctx, id, picked)], 'resume:rankAnswer': ['resume', (d, id, n, text) => ranker.answer(d.ctx, id, n, text)], 'resume:recheck': ['files', (d, id) => studio.recheck(d.ctx, id)], 'resume:export': ['files', (d, id) => studio.exportFiles(d.ctx, id)],
   'monitor:show': ['show', async (d, id) => { const e = d.monitor.page(id); if (!e) throw new Error('That page is closed.'); return { front: await e.h.show('Here') !== false, tab: e.h.mine || '' }; }], 'boards:open': ['site', (d, id, page) => boards.open(d.ctx, id, page)], 'boards:check': ['site', (d, id) => boards.check(d.ctx, id)], 'boards:write': ['site', (d, id) => boards.write(d.ctx, id)], 'boards:fill': ['site', (d, id) => boards.fill(d.ctx, id)],
   'hunt:run': ['hunt', async (d, query) => { d.stopHunt = false; try { return await hunt.hunt(d.ctx, { query }); } finally { d.progress.hunt = ''; } }],
   'job:link': ['hunt', (d, url) => hunt.addLink(d.ctx, url)], 'job:read': ['hunt', (d, id) => hunt.scoreByAi(d.ctx, [id])],
@@ -156,5 +157,5 @@ async function answerQuestion(d, id, value, remember) {
   const q = questions.open(d.store).find(x => x.id === id), r = questions.answer(d.store, id, value, { remember }); if (q) yearsFact(d.store, q.question, value);
   const goes = [r.applicationId, ...r.also].map(x => d.autopilot.answered(x)).some(Boolean); if (goes) d.kick?.(); if (q && !d.ctx.settings().paused) inbox.answered(d.ctx, q.question).catch(e => console.error('draft', e.message)); d.ctx.changed(); return { goes };
 }
-const scored = (d, r) => ({ ...r, score: rank.ofResume(r, P.verified(d.store)) });
+const scored = (d, r) => ({ ...r, score: ranker.measure(d.store, r), rank: ranker.view(d.store, r) });
 module.exports = { photo, daily, SCREENS, quick, work, answerQuestion, yearsFact, status, sortMail: connect.find, MODELS, parse, norm, now };

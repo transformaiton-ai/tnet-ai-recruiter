@@ -23,7 +23,7 @@ const DEFS = {
   startAtLogin: [false, bool],
   // resumes
   creativity: ['balanced', oneOf(['conservative', 'balanced', 'bold'])],
-  template: ['classic', oneOf(['classic', 'modern', 'compact'])],
+  template: ['classic', oneOf(Object.keys(require('./resume/designs').DESIGNS))],
   secondCheck: [true, bool],
   coverLetters: ['asked', oneOf(['asked', 'always', 'never'])],
   // job hunt

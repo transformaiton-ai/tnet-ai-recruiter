@@ -4,7 +4,7 @@ const { now, clean, uid, parse, localDay } = require('../text');
 const inbox = require('../mail/inbox');
 
 const REPLIED = ['responded', 'screening', 'interview', 'offer', 'accepted', 'declined', 'rejected'], TALKED = ['interview', 'offer', 'accepted', 'declined'], OFFERED = ['offer', 'accepted', 'declined'];
-const LABEL = { conservative: 'Conservative', balanced: 'Balanced', bold: 'Bold', classic: 'Classic', modern: 'Modern', compact: 'Compact' };
+const LABEL = { conservative: 'Conservative', balanced: 'Balanced', bold: 'Bold', ...Object.fromEntries(Object.entries(require('../resume/designs').DESIGNS).map(([k, t]) => [k, t.label])) };
 // How far an application ever got, not only where it stands now: a rejection after an interview is still an interview.
 function reached(store, since = '') {
   const rows = store.all('SELECT a.id, a.state, a.submitted_at, a.creativity, a.source_id, a.job_id, s.name source, r.template, j.title, j.company FROM application a JOIN job j ON j.id=a.job_id LEFT JOIN source s ON s.id=a.source_id LEFT JOIN resume r ON r.id=a.resume_id WHERE a.submitted_at IS NOT NULL AND a.submitted_at>=?', since), seen = {};

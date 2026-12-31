@@ -51,7 +51,8 @@ async function importResume(store, brain, text, { step = () => {}, layout = [] }
     const c = P.contact(store);
     if (!c.years_experience) { const y = P.yearsWorked(P.read(store).experience); if (y) P.saveContact(store, { years_experience: y }); }
   });
-  store.saveSetting('importedResume', { at: now(), words: words(t).length, layout }); return out;
+  const top = t.match(/^[ \t]*(?:professional |career |executive )?(?:summary|profile|about(?: me)?|objective)[ \t]*:?[ \t]*\n+([^]{20,900}?)(?=\n[ \t]*\n|\n[ \t]*(?:[A-Z][A-Z &/]{3,40}|experience|skills|education|work history|employment)[ \t]*:?[ \t]*\n|$)/im);
+  store.saveSetting('importedResume', { at: now(), words: words(t).length, layout, summary: clean(top?.[1], 900) }); return out;
 }
 
 module.exports = { importResume, grounded, SCHEMA, obj, str, list };

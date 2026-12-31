@@ -26,9 +26,23 @@ const partPill = (d, id) => { const s = part(d, id); return !s || !s.total ? '' 
 function waitsFor(d, what) { const left = d.review.sections.filter(s => s.left); return `<div class="notice"><b>${what} opens after you confirm everything above.</b><p>${!d.review.started ? `Add your resume first. ${link('Go there', { act: 'jump', a: ['import'] })}` : left.length ? `Still to confirm: ${left.map(s => link(s.label, { act: 'jump', a: [s.id] })).join(', ')}` : 'Add at least one job first.'}</p></div>`; }
 
 function photoBox(d) { return `<div class="photo">${d.photo ? `<img src="${d.photo}" alt="Your photo">` : '<div class="nophoto" aria-hidden="true">Photo</div>'}<div><b>Your photo</b><p class="muted">For your LinkedIn page, and for a PDF resume with photo when you want one. Alo never puts it in the resume he sends: screening software can’t read around it, and many US employers don’t want one.</p><div class="row">${btn(d.photo ? 'Change photo' : 'Add a photo', { act: 'photoAdd' })}${d.photo ? btn('Show the file', { act: 'photoShow' }) + btn('Remove', { run: 'photo:remove', ask: 'Remove your photo from AI Recruiter?' }) : ''}</div></div></div>`; }
+const countTable = (s, title) => `<details data-id="score-${esc(title)}"><summary>All ${s.parts.length} checks</summary>${s.groups.map(g => `<table class="parts-table"><thead><tr><th>${esc(g.label)}</th><th>${g.got} of ${g.of}</th></tr></thead><tbody>${s.parts.filter(p => p.group === g.id).map(p => `<tr><th>${p.got === p.of ? '✓ ' : ''}${esc(p.label)}${p.fix ? `<small>${esc(p.fix)}</small>` : ''}</th><td>${p.got} of ${p.of}</td></tr>`).join('')}</tbody></table>`).join('')}<p class="muted">The points are counted by fixed rules, so the same resume always gets the same score.</p></details>`;
+// The score of a resume Alo wrote, and the way to 100.
+function rankCard(r) {
+  const s = r.score, k = r.rank, on = i => !(local['rank.off'] || []).includes(i), use = k.changes.map((_, i) => i).filter(on), h = k.history, waiting = S.working.includes('resume'), yours = s.fixes.filter(f => ['contact', 'dates'].includes(f.id));
+  const place = at => (at === 'headline' ? 'Title' : at === 'summary' ? 'Summary' : at === 'skills' ? 'Skills' : at.startsWith('projects') ? 'Projects' : at.endsWith('.new') ? 'New line' : 'Experience');
+  return card('Resume score', `<div class="score">${ring(s.score)}<div class="grow"><p><b>${esc(s.label)}.</b> ${s.score === 100 ? 'Nothing left to improve.' : `${100 - s.score} points to go.`}</p>${h.length > 1 ? `<p class="muted">So far: ${h.map(x => x.score).join(' → ')}</p>` : ''}</div></div>
+    <div class="groups">${s.groups.map(g => `<div><span>${esc(g.label)}</span><progress max="${g.of}" value="${g.got}"></progress><small>${g.got}/${g.of}</small></div>`).join('')}</div>
+    ${s.score < 100 ? `<div class="row">${btn(k.at ? 'Look again for more points' : 'Rank it higher', { work: 'resume:rank', a: [r.id], primary: !k.changes.length })}</div>${waiting ? '<p class="muted">Alo is working on it. This takes about a minute.</p>' : ''}` : ''}
+    ${k.changes.length ? `<div class="ranks"><h3>What Alo would change</h3><p class="muted">Everything here is true and comes from your profile. Untick what you don’t want.</p>${k.changes.map((c, i) => `<label class="change"><input type="checkbox" data-act="rankPick" data-a="${args([i])}" ${on(i) ? 'checked' : ''}><span><b>${place(c.at)}${c.gain ? ` <em>+${c.gain}</em>` : ''}</b>${c.was ? `<del>${esc(c.was)}</del>` : ''}${c.text ? `<ins>${c.at === 'skills' ? 'Add: ' : ''}${esc(c.text)}</ins>` : '<ins>Take this line out</ins>'}<small>${esc(c.why)}</small></span></label>`).join('')}
+      <div class="row">${btn(use.length === k.changes.length ? `Apply all, about ${k.after} points` : `Apply ${use.length}`, { act: 'rankApply', a: [r.id], primary: true, off: !use.length })}</div></div>` : k.at && !k.stale && s.score < 100 ? '<p class="muted">Alo has nothing more to change by himself. The last points need something only you know.</p>' : ''}
+    ${k.asks.length ? `<div class="ranks"><h3>Only you know this</h3>${k.asks.map(a => `<div class="rank-ask"><p>${esc(a.question)}</p>${a.kind === 'skill' ? `<div class="row">${btn('Yes, I have it', { work: 'resume:rankAnswer', a: [r.id, a.n, 'yes'], small: true })}${btn('No', { run: 'resume:rankSkip', a: [r.id, a.n], small: true })}</div>` : `<div class="row"><input data-keep="rank.${a.n}" placeholder="${esc(a.example || 'Your answer')}" aria-label="${esc(a.question)}">${btn('Add it', { act: 'rankAnswer', a: [r.id, a.n], small: true })}${btn('Skip', { run: 'resume:rankSkip', a: [r.id, a.n], small: true })}</div>`}</div>`).join('')}</div>` : ''}
+    ${yours.length ? `<div class="ranks"><h3>In your Career profile</h3><ul class="checks">${yours.map(f => `<li class="info"><b>${esc(f.label)} (+${f.of - f.got}).</b> ${esc(f.fix)} ${link('Add it there', { go: 'profile' })}</li>`).join('')}</ul></div>` : ''}
+    ${countTable(s, 'studio')}`, { id: 'score' });
+}
 function scoreCard(s, title, more = '') {
-  return card(title, `<div class="score">${ring(s.score)}<div class="grow"><p><b>${esc(s.label)}.</b> ${s.fixes.length ? 'What to fix first:' : 'Nothing important to fix.'}</p>${s.fixes.length ? `<ul class="checks">${s.fixes.map(f => `<li class="info"><b>${esc(f.label)}.</b> ${esc(f.fix)}</li>`).join('')}</ul>` : ''}</div></div>
-    <details data-id="score-${esc(title)}"><summary>How the points are counted</summary><table><tbody>${s.parts.map(p => `<tr><th>${esc(p.label)}</th><td>${p.got} of ${p.of}</td></tr>`).join('')}</tbody></table></details>${more}`, { id: 'score' });
+  return card(title, `<div class="score">${ring(s.score)}<div class="grow"><p><b>${esc(s.label)}.</b> ${s.fixes.length ? 'What to fix first:' : 'Nothing important to fix.'}</p>${s.fixes.length ? `<ul class="checks">${s.fixes.slice(0, 5).map(f => `<li class="info"><b>${esc(f.label)}.</b> ${esc(f.fix)}</li>`).join('')}</ul>` : ''}</div></div>
+    ${countTable(s, title)}${more}`, { id: 'score' });
 }
 
 // Before and after: the resume the user came with against the one Alo wrote.
@@ -137,16 +151,27 @@ Object.assign(ACTIONS, {
 });
 
 // ---------- Resume Studio ----------
-// The paper on screen draws the same list of blocks as the PDF and the Word file.
+// The page on screen has the same parts and the same rules as the PDF (app/resume/designs.js).
+let designRules = null;
+function needDesigns() { if (designRules) return; designRules = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, designRules]; doit('resume:css').then(css => designRules.replaceSync(css)).catch(() => { designRules = null; }); }
+function sheet(a, key, { line = b => esc(b.text), mark = () => '', letters = '', beside = false } = {}) {
+  const one = b => (b.t === 'skills' ? `<p>${b.label ? `<b>${esc(b.label)}:</b> ` : ''}${esc(b.text)}</p>` : b.t === 'company' ? `<p class="r-company">${esc(b.text)}</p>` : b.t === 'role' ? `<p class="r-role"><b>${esc(b.text)}</b> <span>${esc(b.right)}</span></p>` : `<p${mark(b)}>${line(b)}</p>`);
+  const run = l => { let out = '', open = false; for (const b of l) { if (b.t === 'bullet') { out += (open ? '' : '<ul>') + `<li${mark(b)}>${line(b)}</li>`; open = true; continue; } if (open) out += '</ul>'; open = false; out += b.job ? `<div class="r-job">${run(b.job)}</div>` : one(b); } return out + (open ? '</ul>' : ''); };
+  const section = s => `<div class="r-sec" data-h="${esc(s.title)}">${s.title ? `<h3 class="r-h">${esc(s.title)}</h3>` : ''}<div class="r-body">${run(s.parts)}</div></div>`, contact = a.top.contact ? `<p class="r-contact">${a.top.contact.text.split(' | ').map(x => `<span>${esc(x)}</span>`).join('<i> | </i>')}</p>` : '', h = a.top.headline;
+  return `<div class="sheet"><div class="d-${esc(key)}"><div class="r-top">${a.top.name ? `<h2 class="r-name">${esc(a.top.name.text)}</h2>` : ''}${h ? `<p class="r-headline${mark({ at: 'headline' }).includes('bad') ? ' bad' : ''}">${line({ ...h, at: 'headline' })}</p>` : ''}${beside ? '' : contact}</div><div class="r-main">${a.main.map(section).join('')}</div>${a.side.length || beside ? `<div class="r-side" data-initials="${esc(letters)}">${beside ? `<div class="r-sec"><h3 class="r-h">Contact</h3><div class="r-body">${contact}</div></div>` : ''}${a.side.map(section).join('')}</div>` : ''}</div></div>`;
+}
 function paper(r, { editable = true } = {}) {
-  const bad = {}; for (const i of r.issues) (bad[i.at] ||= []).push(i.why); const soft = Object.fromEntries(r.style.map(s => [s.at, s.why]));
-  let list = false; const out = []; const close = () => { if (list) { out.push('</ul>'); list = false; } };
-  for (const b of r.blocks) {
-    const at = b.t === 'headline' ? 'headline' : b.at, mark = at && bad[at] ? ' class="bad"' : at && soft[at] ? ' class="soft"' : '', text = at && editable ? `<button class="line-edit" data-act="editLine" data-a="${args([r.id, at])}" title="Change this">${esc(b.text)}</button>` : esc(b.text);
-    if (b.t === 'bullet') { if (!list) { out.push('<ul>'); list = true; } out.push(`<li${mark}>${text}</li>`); continue; } close();
-    out.push(b.t === 'name' ? `<h2 class="p-name">${esc(b.text)}</h2>` : b.t === 'headline' ? `<p class="p-headline${bad[at] ? ' bad' : ''}">${text}</p>` : b.t === 'contact' ? `<p class="p-contact">${esc(b.text)}</p>` : b.t === 'heading' ? `<h3>${esc(b.text)}</h3>` : b.t === 'role' ? `<p class="p-role"><b>${esc(b.text)}</b><span>${esc(b.right)}</span></p>` : b.t === 'company' ? `<p class="p-company">${esc(b.text)}</p>` : b.t === 'skills' ? `<p>${b.label ? `<b>${esc(b.label)}:</b> ` : ''}${esc(b.text)}</p>` : `<p${mark}>${text}</p>`);
-  }
-  close(); return `<div class="paper t-${esc(r.template)}">${out.join('')}</div>`;
+  needDesigns(); const bad = {}; for (const i of r.issues) (bad[i.at] ||= []).push(i.why); const soft = Object.fromEntries(r.style.map(s => [s.at, s.why]));
+  const mark = b => (b.at && bad[b.at] ? ' class="bad"' : b.at && soft[b.at] ? ' class="soft"' : ''), line = b => (b.at && editable ? `<button class="line-edit" data-act="editLine" data-a="${args([r.id, b.at])}" title="Change this">${esc(b.text)}</button>` : esc(b.text));
+  return `<div class="paper">${sheet(r.sheet, r.template, { line, mark, letters: r.initials, beside: r.beside })}</div>`;
+}
+// Every design with the user's own words, so they pick by looking.
+const GROUPS = ['All', 'Traditional', 'Clean', 'Bold', 'Creative', 'For your situation', 'Two columns'];
+function galleryView(d, r) {
+  needDesigns(); const g = local.gallery, only = g.only || 'All', shown = Object.entries(d.templates).filter(([, t]) => only === 'All' || t.group === only);
+  return head('Choose a design', `${Object.keys(d.templates).length} designs in the styles people use most in 2026. Each one shows your own resume.`, btn('Back to my resume', { act: 'designsClose' })) +
+    `<div class="picks">${GROUPS.map(x => btn(x, { act: 'designsOnly', a: [x], cls: only === x ? 'on' : '' })).join('')}</div>${only === 'Two columns' ? '<div class="notice">Two columns look good to people, but some screening programs mix the columns up. Forms get the Word file, and that one always has one column, so you lose nothing there.</div>' : ''}
+    <div class="gallery">${shown.map(([k, t]) => `<button class="design ${r.template === k ? 'on' : ''}" data-act="designPick" data-a="${args([r.id, k])}" aria-label="${esc(t.label)}. ${esc(t.about)}"><span class="mini" aria-hidden="true">${sheet(g.sheets[k], k, { letters: r.initials, beside: t.beside })}</span><b>${esc(t.label)}${r.template === k ? ' <span class="chip yes">Yours</span>' : ''}</b><small>${esc(t.about)}</small></button>`).join('')}</div>`;
 }
 function resumeChecks(r) {
   const x = r.export, c = r.checked;
@@ -160,12 +185,13 @@ SCREENS.resume = { draw(d) {
   const r = d.current; if (!d.ready) return head('Resume Studio', 'One strong resume, then a version for each job.') + empty('mascot-08-thinking', 'Your profile comes first', 'Alo writes only what you have confirmed. Add your resume and confirm your details.', btn('Go to Career profile', { go: 'profile', primary: true }));
   const make = btn(d.list.some(x => x.kind === 'master') ? 'Write a new main resume' : 'Write my main resume', { work: 'resume:master', a: [S.settings.template], primary: !d.list.length });
   if (!r) return head('Resume Studio', 'One strong resume, then a version for each job.') + empty('mascot-01-hello', 'No resume yet', 'Alo writes your main resume from your confirmed facts. It takes one to three minutes.', make);
+  if (local.gallery?.id === r.id) return galleryView(d, r);
   return head('Resume Studio', 'Click any sentence to change it. Names, jobs and dates come from your profile.', make) + `<div class="studio"><div>${paper(r)}</div><aside>
-    ${card('This resume', `<p><b>${esc(r.kind === 'master' ? 'Main resume' : `For ${r.job?.title || 'a job'} at ${r.job?.company || ''}`)}</b><br><span class="muted">Changed ${when(r.updated_at)}</span></p>${resumeChecks(r)}
+    ${rankCard(r)}${card('This resume', `<p><b>${esc(r.kind === 'master' ? 'Main resume' : `For ${r.job?.title || 'a job'} at ${r.job?.company || ''}`)}</b><br><span class="muted">Changed ${when(r.updated_at)}</span></p>${resumeChecks(r)}
       <div class="row">${btn('Make the files', { work: 'resume:export', a: [r.id], primary: true, off: r.issues.length > 0 })}${r.checked.stale ? btn('Check again', { work: 'resume:recheck', a: [r.id] }) : ''}</div>${fileButtons(r)}`)}
-    ${r.kind === 'master' && d.better?.before && d.better.after && r.id === d.list.find(x => x.kind === 'master')?.id ? betterCard(d.better) : ''}${scoreCard(r.score, 'Resume score')}
+    ${r.kind === 'master' && d.better?.before && d.better.after && r.id === d.list.find(x => x.kind === 'master')?.id ? betterCard(d.better) : ''}
     ${card('PDF with your photo', `<p class="muted">${d.photo ? 'For handing over in person or when somebody asks for one. Forms always get the version without a photo.' : 'Add a photo under Career profile first.'}</p><div class="row">${btn('Save a PDF with photo', { act: 'photoPdf', a: [r.id], off: !d.photo || r.issues.length > 0 })}</div>`)}
-    ${card('Design', `<div class="picks">${Object.entries(d.templates).map(([key, t]) => btn(t.label, { run: 'resume:template', a: [r.id, key], cls: r.template === key ? 'on' : '' })).join('')}</div><p class="muted">All three are one column with standard headings, so screening software can read them.</p>`)}
+    ${card('Design', `<p><b>${esc(d.templates[r.template]?.label || '')}</b><br><span class="muted">${esc(d.templates[r.template]?.about || '')}</span></p><div class="row">${btn(`See all ${Object.keys(d.templates).length} designs`, { act: 'designs', a: [r.id] })}</div>${d.templates[r.template]?.two ? '<p class="muted">The PDF has two columns. The Word file for forms has one, so screening software can read it.</p>' : ''}`)}
     ${r.keywords ? card('', keywordRow(r.keywords)) : ''}
     ${card('All resumes', d.list.map(x => `<div class="item"><div><button class="aslink" data-act="open" data-a="${args(['resume', x.id])}">${esc(x.kind === 'master' ? 'Main resume' : x.job ? `${x.job.title}, ${x.job.company}` : 'Tailored')}</button><span>${day(x.updated_at)}</span></div>${btn('Delete', { run: 'resume:remove', a: [x.id], small: true, ask: 'Delete this resume? Files you saved elsewhere stay.' })}</div>`).join(''))}</aside></div>`;
 } };
@@ -177,6 +203,13 @@ Object.assign(ACTIONS, {
     formBox({ title: 'Change this sentence', text: why.map(w => w.why).join(' ') || 'Leave it empty to take it out.', fields: [['text', 'Text', x.text, { rows: at === 'headline' ? 1 : 5 }]], ok: async v => { await doit('resume:edit', id, at, v.text); } });
     if (why.length && !why.some(w => ['trick', 'secret'].includes(w.kind))) { const row = $('#dlg .row.end'), b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = 'It is true, keep it'; b.onclick = async () => { try { await doit('resume:confirm', id, at); $('#dlg').close(); toast('Added to your profile as confirmed.'); refresh(); } catch (e) { $('#dlg .error').textContent = e.message; } }; row.prepend(b); }
   },
+  designs: async (_e, id) => { const sheets = await doit('resume:gallery', id); local.gallery = { id, sheets }; draw(); $('main').scrollTop = 0; },
+  designsOnly: (_e, only) => { local.gallery.only = only; draw(); },
+  designsClose: () => { delete local.gallery; draw(); },
+  designPick: (_e, id, key) => run('design', async () => { await doit('resume:template', id, key); await call('settings:set', 'template', key); delete local.gallery; $('main').scrollTop = 0; toast(`${D.templates[key].label} it is. New resumes get this design too.`); refresh(); }),
+  rankPick: (e, i) => { const off = new Set(local['rank.off'] || []); if (e.checked) off.delete(i); else off.add(i); local['rank.off'] = [...off]; draw(); },
+  rankApply: async (_e, id) => { const off = local['rank.off'] || [], pick = D.current.rank.changes.map((_, i) => i).filter(i => !off.includes(i)), r = await work('resume:rankApply', id, pick); if (!r) return; delete local['rank.off']; toast(`Your score went from ${r.before} to ${r.after}.`); draw(); },
+  rankAnswer: async (_e, id, n) => { const r = await work('resume:rankAnswer', id, n, val('rank.' + n)); if (!r) return; delete drafts['rank.' + n]; toast(r.line ? `Added: “${r.line}”. Score ${r.after}.` : `Score ${r.after}.`); draw(); },
   photoPdf: (_e, id) => run('photoPdf', async () => { if (await call('file:photoResume', id)) toast('Saved.'); }),
   resumeFile: (_e, id, kind, how) => call('file:resume', id, kind, how).then(ok => { if (ok && how === 'save') toast('Saved.'); }).catch(e => toast(e.message, true)),
 });

@@ -64,7 +64,7 @@ const planStatus = () => Object.fromEntries(Object.entries(ai.PLANS).map(([key, 
 
 function state() {
   const d = desk(), one = (sql, ...a) => d.store.get(sql, ...a).n;
-  return { version: VERSION, platform: process.platform, settings: cfg(), plans: planStatus(), planTiers: settings.PLAN_TIERS, efforts: ai.EFFORTS, installedWith: settings.internal(store, 'installedWith'),
+  return { version: VERSION, platform: process.platform, settings: cfg(), plans: planStatus(), planTiers: settings.PLAN_TIERS, designs: Object.entries(require('./resume/designs').DESIGNS).map(([k, t]) => [k, t.label]), efforts: ai.EFFORTS, installedWith: settings.internal(store, 'installedWith'),
     usage: usage.summary(store), probes: settings.internal(store, 'probes'), chat: settings.internal(store, 'chat'), speech: whisper.status(), name: P.contact(d.store).first_name || '',
     badges: { monitor: one("SELECT COUNT(*) n FROM application WHERE state IN ('needs_you','ready')"), inbox: inbox.todo(d.store), answers: questions.open(d.store).length, profile: P.counts(d.store).waiting },
     status: api.status(d), tier: tier(d), chrome: { can: chromeWorks(), on: inChrome(), test: settings.internal(store, 'probes').chrome || null, held: d.autopilot.holdUntil > Date.now() ? d.autopilot.held : '' }, importing: d.progress.import || null, limit: Date.parse(d.store.setting('limitUntil', '')) > Date.now(), practiceUrl: practice.url, dataDir: store.dir, autostartLabel: tnet.autostartLabel, working: [...working] };
