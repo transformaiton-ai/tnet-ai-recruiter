@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/img/sales/hero.svg" alt="TNet AI Recruiter — wake up to interviews"></p>
+<p align="center"><img src="docs/img/sales/hero.png" alt="TNet AI Recruiter — wake up to interviews"></p>
 
 <h1 align="center">TNet AI Recruiter</h1>
 <p align="center"><b>Your own AI recruiter, working for you every day, on the AI plan you already have.</b><br>
@@ -31,54 +31,54 @@ Job hunting is a second job. Searching boards, rewriting the same resume, fillin
 ### 1. It learns who you are
 Add your resume. Alo reads it and you confirm what he read, part by part — then a short guided interview fills the gaps. Nothing is ever claimed that you didn't confirm.
 
-![Profile learning](docs/img/sales/01-profile.svg)
+![Profile learning](docs/img/sales/01-profile.gif)
 
 ### 2. See where you can go
 Career routes built from your real skills, with pay ranges from public statistics — so you aim at jobs worth having.
 
-![Career routes](docs/img/sales/02-routes.svg)
+![Career routes](docs/img/sales/02-routes.gif)
 
 ### 3. A resume that gets read
 Three clean, screening-software-readable designs, plus a tailored version for each job. You see your score **before and after**, and Alo suggests a better LinkedIn page too.
 
-![Resume writer](docs/img/sales/03-resume.svg)
+![Resume writer](docs/img/sales/03-resume.gif)
 
 ### 4. Jobs found every day
 **52 company boards**, remote job lists, and the job sites you switch on. You set titles, place, pay and words to leave out. Alo scores them, merges doubles, sets scams aside and keeps your favorites.
 
-![Daily job finding](docs/img/sales/04-jobs.svg)
+![Daily job finding](docs/img/sales/04-jobs.gif)
 
 ### 5. Applies in your own Chrome
 Where you're already signed in. Tick the jobs you want and approve them — or turn on auto mode and Alo sends the best ones himself. Every answer is remembered, so you're never asked twice.
 
-![Applying](docs/img/sales/05-apply.svg)
+![Applying](docs/img/sales/05-apply.gif)
 
 ![The questions only you can answer, before a form is sent](docs/img/review.png)
 
 ### 6. Your job mail, handled
 You confirm a text for each kind of email. Alo drafts the reply — or sends it himself once you trust him. He agrees to interview times when your calendar is free and tells you every morning what's on.
 
-![Mail replies](docs/img/sales/06-mail.svg)
+![Mail replies](docs/img/sales/06-mail.gif)
 
 ### 7. Ready for every interview
 A prep pack for every interview, practice interviews that show you a better answer, and a reminder an hour before.
 
-![Interview prep](docs/img/sales/07-prep.svg)
+![Interview prep](docs/img/sales/07-prep.gif)
 
 ### 8. A teleprompter in the real call
 Paid plans add a live teleprompter that helps you in the actual interview — only when everyone has agreed to it.
 
-![Teleprompter](docs/img/sales/08-teleprompter.svg)
+![Teleprompter](docs/img/sales/08-teleprompter.gif)
 
 ### 9. Everything counted
 A dashboard, follow-ups, a weekly report, and side-by-side help comparing offers when they land.
 
-![Dashboard](docs/img/sales/09-dashboard.svg)
+![Dashboard](docs/img/sales/09-dashboard.gif)
 
 ### 10. Try it safely first
 Press **Practice**: pretend jobs, forms and mail, all on your own computer. Nothing real is sent. Learn the whole journey in minutes, then switch to Live.
 
-![Practice mode](docs/img/sales/10-practice.svg)
+![Practice mode](docs/img/sales/10-practice.gif)
 
 ---
 
