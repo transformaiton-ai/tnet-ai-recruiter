@@ -8,11 +8,11 @@ By <a href="https://www.transformaiton.net/tools/tnet-ai-recruiter">Transform<b>
 <p align="center">
   <a href="https://www.transformaiton.net/tools/tnet-ai-recruiter"><img src="https://img.shields.io/badge/Get_it-Transformaiton.net-ff6b57?style=for-the-badge" alt="Get it"></a>
   <img src="https://img.shields.io/badge/Free-5_applications_a_day-16a34a?style=for-the-badge" alt="Free plan">
-  <img src="https://img.shields.io/badge/Version-0.12.0_test-56a0e6?style=for-the-badge" alt="Version 0.12.0">
+  <img src="https://img.shields.io/badge/Version-0.13.0_test-56a0e6?style=for-the-badge" alt="Version 0.13.0">
   <img src="https://img.shields.io/badge/Windows_%7C_macOS_%7C_Linux-desktop_app-102a4e?style=for-the-badge" alt="Platforms">
 </p>
 
-> **Honest note:** this is test version **0.12.0**. Everything below works today in **Practice** mode. Real sites and real mail are still being tested — start with a few jobs and "Fill them in, I press Submit."
+> **Honest note:** this is test version **0.13.0**. Everything below works today in **Practice** mode. Real sites and real mail are still being tested — start with a few jobs and "Fill them in, I press Submit."
 
 ## The problem
 
@@ -66,7 +66,7 @@ A prep pack for every interview, practice interviews that show you a better answ
 ![Interview prep](docs/img/sales/07-prep.gif)
 
 ### 8. A teleprompter in the real call
-Paid plans add a live teleprompter that helps you in the actual interview — only when everyone has agreed to it.
+Paid plans add a live teleprompter that helps you in the actual interview — only when everyone has agreed to it. Press **TEST** to try it for free in a pretend interview, where Alo plays the interviewer with one of 14 human voices.
 
 ![Teleprompter](docs/img/sales/08-teleprompter.gif)
 

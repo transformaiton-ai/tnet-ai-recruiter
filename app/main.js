@@ -17,6 +17,7 @@ const linkedin = require('./boards/linkedin');
 const { PracticeServer } = require('./practice/server');
 const { Desk, practiceStore, resetPractice } = require('./desk');
 const { Whisper } = require('./speech/whisper');
+const { Voices, DEFAULT: VOICE } = require('./speech/voices');
 const { Hands } = require('./browser/hands');
 const { Bridge, ChromeHands } = require('./browser/chrome');
 const plans = require('./plans');
@@ -35,7 +36,7 @@ const alo = require('./alo');
 const ai = require('./ai');
 const VERSION = require('./package.json').version;
 
-let win, popup, coachWin, tray, store, live, pretend, whisper, bridge, quitting = false, busyCount = 0, asking = null;
+let win, popup, coachWin, tray, store, live, pretend, whisper, voices, bridge, quitting = false, busyCount = 0, asking = null;
 const practice = new PracticeServer();
 const working = new Set();
 const cfg = () => settings.all(store);
@@ -66,7 +67,7 @@ const planStatus = () => Object.fromEntries(Object.entries(ai.PLANS).map(([key, 
 function state() {
   const d = desk(), one = (sql, ...a) => d.store.get(sql, ...a).n;
   return { version: VERSION, platform: process.platform, settings: cfg(), plans: planStatus(), planTiers: settings.PLAN_TIERS, designs: Object.entries(require('./resume/designs').DESIGNS).map(([k, t]) => [k, t.label]), efforts: ai.EFFORTS, installedWith: settings.internal(store, 'installedWith'),
-    usage: usage.summary(store), probes: settings.internal(store, 'probes'), chat: settings.internal(store, 'chat'), speech: whisper.status(), name: P.contact(d.store).first_name || '',
+    usage: usage.summary(store), probes: settings.internal(store, 'probes'), chat: settings.internal(store, 'chat'), speech: whisper.status(), natural: voices.status(), name: P.contact(d.store).first_name || '',
     badges: { monitor: one("SELECT COUNT(*) n FROM application WHERE state IN ('needs_you','ready')") + d.monitor.waiting(), inbox: inbox.todo(d.store), answers: questions.open(d.store).length, profile: P.counts(d.store).waiting },
     status: api.status(d), tier: tier(d), chrome: { can: chromeWorks(), on: inChrome(), test: settings.internal(store, 'probes').chrome || null, held: d.autopilot.holdUntil > Date.now() ? d.autopilot.held : '' }, importing: d.progress.import || null, limit: Date.parse(d.store.setting('limitUntil', '')) > Date.now(), practiceUrl: practice.url, dataDir: store.dir, autostartLabel: tnet.autostartLabel, working: [...working] };
 }
@@ -180,7 +181,7 @@ async function change(key, value) {
   if (key === 'mode') await applyMode();
   if (['applyIn', 'chromeDevice'].includes(key)) { bridge.stop(); for (const d of [live, pretend]) d?.autopilot.tryAgain(); }
   if (key === 'paused' && value) { bridge.stop(); ai.stopAll(); for (const d of [live, pretend]) if (d) { d.applier.stop = true; d.stopHunt = true; } }
-  if (key === 'mailServer') { settings.set(store, 'mailAddress', ''); settings.setInternal(store, 'lastRuns', { ...settings.internal(store, 'lastRuns'), who: '' }); kick(); }
+  if (key === 'mailServer') { settings.set(store, 'mailAddress', settings.internal(store, 'probes').mail?.found?.find(f => f.server === value)?.address || ''); settings.setInternal(store, 'lastRuns', { ...settings.internal(store, 'lastRuns'), who: '' }); kick(); }
   if (key === 'paused' && !value) for (const d of [live, pretend]) if (d) kickMail(d);
   if (key === 'autopilot' && value) { desk().autopilot.nextAt = 0; kick(); }
   if (key === 'sttModel') whisper.stop();
@@ -301,7 +302,7 @@ handle('alo:clear', () => { settings.setInternal(store, 'chat', []); push(); ret
 
 // Mail and calendar: which tools are there. The user picks one mailbox and one calendar.
 async function findMail() {
-  const { found, needsSignIn } = await connect.find({ cwd: connect.workDir(store.dir) }), s = cfg(), mail = found.filter(f => f.mail), cal = found.filter(f => f.calendar);
+  const { found, needsSignIn } = await connect.find({ cwd: connect.workDir(store.dir) }), s = cfg(), known = settings.internal(store, 'probes').mail?.found || []; for (const f of found) { const k = known.find(x => x.server === f.server); f.address = k?.address || ''; f.asked = !!k?.asked; } const mail = found.filter(f => f.mail), cal = found.filter(f => f.calendar);
   settings.setInternal(store, 'probes', { ...settings.internal(store, 'probes'), mail: { at: new Date().toISOString(), found, needsSignIn } });
   if (s.mailServer && !mail.some(f => f.server === s.mailServer)) settings.set(store, 'mailServer', ''); if (s.calServer && !cal.some(f => f.server === s.calServer)) settings.set(store, 'calServer', '');
   return { mail, cal };
@@ -311,27 +312,44 @@ function useMail() {
   const found = settings.internal(store, 'probes').mail?.found || [], mail = found.filter(f => f.mail), cal = found.filter(f => f.calendar), s = cfg(); if (!mail.length && !cal.length) throw new Error('No mailbox is connected yet.');
   if (!s.mailServer && mail.length === 1) { settings.set(store, 'mailServer', mail[0].server); if (!s.inboxEvery) settings.set(store, 'inboxEvery', 60); } if (!s.calServer && cal.length === 1) settings.set(store, 'calServer', cal[0].server); push(); return cfg();
 }
-handle('mail:find', () => job('check mail', async () => { const { mail, cal } = await findMail(); if (mail.length || cal.length) useMail(); return { mail: mail.length, calendar: cal.length }; }));
+handle('mail:find', () => job('check mail', async () => {
+  const { mail, cal } = await findMail(); if (mail.length || cal.length) useMail(); const found = settings.internal(store, 'probes').mail.found, save = () => { const p = settings.internal(store, 'probes'); settings.setInternal(store, 'probes', { ...p, mail: { ...p.mail, found } }); push(); };
+  await connect.addresses(found, { dir: store.dir, meter, tell: save }).catch(e => console.error('addresses', e.message)); save(); const mine = found.find(f => f.server === cfg().mailServer)?.address; if (mine && !cfg().mailAddress) settings.set(store, 'mailAddress', mine); push();
+  return { mail: mail.length, calendar: cal.length };
+}));
 // Emptying the trash for good is the mailbox's own button: no connection may do that.
 handle('mail:bin', async () => { const a = cfg().mailAddress, s = cfg().mailServer; await openWeb(/gmail|google/i.test(s) ? `https://mail.google.com/mail/${a ? `?authuser=${encodeURIComponent(a)}` : 'u/0/'}#trash` : /@(outlook|hotmail|live|msn)\./i.test(a) ? 'https://outlook.live.com/mail/0/deleteditems' : 'https://outlook.office.com/mail/deleteditems'); return true; });
 handle('mail:use', yes => { if (!yes) settings.setInternal(store, 'probes', { ...settings.internal(store, 'probes'), mailNo: true }); else useMail(); push(); return true; });
 
 // Speech
 handle('speech:download', () => job('download', async () => { let at = 0; await whisper.download(() => { if (Date.now() - at > 400) { at = Date.now(); push(); } }); push(); return whisper.status(); }));
+handle('speech:compare', async wav => whisper.compare(Buffer.from(wav)));
 handle('speech:text', async wav => whisper.transcribe(Buffer.from(wav)));
 handle('speech:warm', () => { if (whisper.status().ready) whisper.start().catch(e => console.error('speech', e.message)); return true; });
+
+// Alo's own voice. The page plays the sound; the voice itself is made by speech/voices.js.
+handle('voice:download', () => job('voice download', async () => { let at = 0; await voices.download(() => { if (Date.now() - at > 400) { at = Date.now(); push(); } }); if (!/^alo:/.test(cfg().voiceName)) settings.set(store, 'voiceName', `alo:${VOICE}`); push(); return voices.status(); }));
+handle('voice:say', (text, id) => voices.say(text, id || undefined));
+handle('voice:warm', () => { if (voices.status().ready) voices.say('Ready.').catch(e => console.error('voice', e.message)); return true; });
 
 // Live coach
 const KEYS = { 'CommandOrControl+Shift+H': () => coachWin?.isVisible() ? coachWin.hide() : coachWin?.showInactive(), 'CommandOrControl+Shift+F': () => send(coachWin, 'coach', 'freeze'), 'CommandOrControl+Shift+Space': () => { try { desk().coach.help(); } catch (e) { send(coachWin, 'coach', 'problem', e.message); } } };
 handle('coach:start', async o => {
   desk().coach.check(o);
-  if (!whisper.status().ready) throw new Error('Set up speech first: Settings, Voice and speech, Download.'); await whisper.start();
-  const v = desk().coach.start(o); if (coachWin && !coachWin.isDestroyed()) coachWin.destroy(); coachWin = windows.coach(icon('icon.png')); coachWin.once('ready-to-show', () => { if (!HIDDEN) coachWin.show(); }); coachWin.on('closed', () => { if (desk().coach.live) stopCoach(); });
-  for (const [k, fn] of Object.entries(KEYS)) globalShortcut.register(k, fn); refreshTray(); push(); return v;
+  if (!whisper.status().ready) throw new Error('Set up speech first: Settings, Talking to Alo, Download.'); await whisper.start();
+  const v = desk().coach.start(o); openCoach(); return v;
 });
+// The test: the same window and the same cues, with Alo as the interviewer. The page speaks the questions.
+handle('coach:test', () => { const v = desk().coach.test(); if (whisper.status().ready) whisper.start().catch(e => console.error('speech', e.message)); openCoach(); return v; });
+handle('coach:ask', n => { desk().coach.ask(Number(n)).catch(e => console.error('test', e.message)); return true; });
+handle('coach:talking', on => { send(coachWin, 'coach', 'talking', !!on); return true; });
+function openCoach() {
+  if (coachWin && !coachWin.isDestroyed()) coachWin.destroy(); coachWin = windows.coach(icon('icon.png')); coachWin.once('ready-to-show', () => { if (!HIDDEN) coachWin.show(); }); coachWin.on('closed', () => { if (desk().coach.live) stopCoach(); });
+  for (const [k, fn] of Object.entries(KEYS)) globalShortcut.register(k, fn); refreshTray(); push();
+}
 function stopCoach() { for (const k of Object.keys(KEYS)) globalShortcut.unregister(k); const r = desk().coach.stop(); const w = coachWin; coachWin = null; if (w && !w.isDestroyed()) w.destroy(); refreshTray(); push(); if (r?.id) open('prep', r.id); return r; }
 handle('coach:stop', () => stopCoach());
-handle('coach:view', () => ({ ...desk().coach.view(), keys: { hide: 'Ctrl+Shift+H', freeze: 'Ctrl+Shift+F', help: 'Ctrl+Shift+Space' } }));
+handle('coach:view', () => ({ ...desk().coach.view(), mic: desk().coach.live?.mode !== 'test' || whisper.status().ready, keys: { hide: 'Ctrl+Shift+H', freeze: 'Ctrl+Shift+F', help: 'Ctrl+Shift+Space' } }));
 handle('coach:heard', (who, text) => { const p = desk().coach.heard(who === 'them' ? 'them' : 'you', String(text)); p?.catch?.(() => {}); return true; });
 handle('coach:help', () => { desk().coach.help().catch(() => {}); return true; });
 handle('coach:hide', () => { coachWin?.hide(); return true; });
@@ -371,13 +389,13 @@ else if (!tnet.uninstalling) {
   app.on('second-instance', show);
   app.on('activate', show);
   app.on('before-quit', () => { quitting = true; });
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); practice.stop(); bridge?.stop(); ai.stopAll(); whisper?.stop(); for (const d of [pretend, live]) try { d?.close(); } catch {} });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); practice.stop(); bridge?.stop(); ai.stopAll(); whisper?.stop(); voices?.stop(); for (const d of [pretend, live]) try { d?.close(); } catch {} });
   app.on('window-all-closed', () => { if (quitting) app.quit(); });
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     try { store = new Store(dataDir()); sources.seed(store); }
     catch (e) { dialog.showErrorBox('TNet AI Recruiter could not open your data', `${e.message}\n\nYour files are in ${dataDir()}. Nothing was changed.`); return app.exit(1); }
-    whisper = new Whisper({ dir: path.join(os.homedir(), '.transformaiton', 'speech'), model: () => cfg().sttModel });
+    whisper = new Whisper({ dir: path.join(os.homedir(), '.transformaiton', 'speech'), model: () => cfg().sttModel }); voices = new Voices({ dir: path.join(os.homedir(), '.transformaiton', 'speech') });
     bridge = new Bridge({ dir: store.dir, meter, deviceId: () => cfg().chromeDevice });
     live = makeDesk({ store });
     if (smoke) return smokeTest();

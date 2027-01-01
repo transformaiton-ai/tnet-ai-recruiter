@@ -89,11 +89,12 @@ const SCREENS = {
   answers: d => ({ rows: qa.rows(d.store).map(r => ({ ...r, job: r.context?.job_id ? d.store.get('SELECT title, company FROM job WHERE id=?', r.context.job_id) : null })), questions: questions.open(d.store) }),
   inbox: d => {
     const c = d.practice ? null : d.connector(), box = c?.mail, s = d.ctx.settings(), all = c ? c.found.filter(f => f.mail).length : 1;
-    return { ...inbox.view(d.store), practice: d.practice, connected: d.practice || !!box, canSend: d.practice || !!c.canSend, canTrash: d.practice || !!c.canTrash, box: d.practice ? { label: 'Practice mailbox', address: 'you@practice.example', others: 0 } : box ? { label: box.label, address: s.mailAddress, others: all - 1 } : null, auto: s.mailAuto };
+    return { ...inbox.view(d.store), practice: d.practice, connected: d.practice || !!box, canSend: d.practice || !!c.canSend, canTrash: d.practice || !!c.canTrash, box: d.practice ? { label: 'Practice mailbox', address: 'you@practice.example', others: 0 } : box ? { label: box.label, address: s.mailAddress || box.address || '', others: all - 1 } : null, auto: s.mailAuto };
   },
   rules: d => ({ ...rules.all(d.ctx), lessons: queue.lessons(d.store), auto: d.ctx.settings().mailAuto, connected: d.practice || !!d.connector().mail, canSend: d.practice || d.connector().canSend, calendar: d.practice || !!d.connector().cal }),
   calendar: d => ({ list: Cal.all(d.store).filter(i => i.status !== 'live'), connected: d.practice || !!d.connector().cal }),
   prep: d => ({ interviews: Cal.all(d.store).filter(i => ['booked', 'moved', 'done'].includes(i.status)).map(i => ({ ...i, transcript: !!i.transcript_path })), past: prep.past(d.store), modes: prep.MODES, coach: d.coach.view() }),
+  tryout: d => ({ coach: d.coach.view() }),
   mock: (d, id) => prep.view(d.store, id),
   pack: (d, id) => ({ interview: id ? Cal.all(d.store).find(i => i.id === id) || null : null }),
   transcript: (d, id) => ({ interview: Cal.all(d.store).find(i => i.id === id), text: coach.transcript(d.store, id) }),

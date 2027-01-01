@@ -138,6 +138,13 @@ test('connector tools are sorted into reading, sending and booking', () => {
   assert.equal(s.length, 2); assert.equal(g.readTools.length, 1); assert.deepEqual(g.sendTools, ['mcp__claude_ai_Gmail__send_message']); assert.equal(g.draftTools.length, 1); assert.deepEqual([g.trashTools, g.backTools], [['mcp__claude_ai_Gmail__delete_thread'], ['mcp__claude_ai_Gmail__untrash_message']]); assert.equal(c.eventTools.length, 1);
 });
 
+test('mailboxes are shown by their address, and each one is asked only once', async () => {
+  const { addresses } = require('../app/mail/connect'), found = sortTools(['mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail_9dcddfa6__search_threads', 'mcp__claude_ai_Gmail_9dcddfa6__send_message', 'mcp__claude_ai_Microsoft_365__outlook_email_search', 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__9dcddfa6-3636-4dbe-9c0f-86f1937840d2__gmail_search']);
+  assert.deepEqual(found.map(f => f.label), ['Gmail 1', 'Gmail 2', 'Microsoft 365', 'Google Calendar']); const asked = [], agent = async (prompt, tools, o) => { asked.push([tools, o.write]); if (/365/.test(tools[0])) throw new Error('signed out'); return { json: { address: /9dcddfa6/.test(tools[0]) ? 'Two@Example.com' : 'one@example.com' } }; };
+  await addresses(found, { dir: null, agent }); assert.deepEqual(found.map(f => f.address), ['one@example.com', 'two@example.com', undefined, 'one@example.com']); assert.equal(asked.length, 4); assert.ok(asked.every(([tools, write]) => !write && tools.every(x => !/send|create/.test(x))), 'only reading tools');
+  await addresses(found, { dir: null, agent }); assert.equal(asked.length, 5, 'a known address is not asked again');
+});
+
 test('the send guard only lets the approved mail out, in code and as a real process', t => {
   const task = { read: ['mcp__g__search'], write: ['mcp__g__send'], body: 'Hi Dana,\n\nTuesday works.', subject: 'Re: call', to: ['dana@x.example'] }, ok = { to: ['Dana@x.example'], subject: 'Re: call', body: 'Hi Dana,\n\nTuesday works.' };
   assert.equal(judge(task, 'mcp__g__send', ok), ''); assert.equal(judge(task, 'mcp__g__send', { ...ok, body: '<p>Hi Dana,</p><p>Tuesday works.</p>' }), ''); assert.match(judge(task, 'mcp__g__send', { ...ok, body: ok.body + ' My SSN is 1.' }), /differs/); assert.match(judge(task, 'mcp__g__send', { ...ok, bcc: 'evil@y.example' }), /not approved/); assert.match(judge(task, 'mcp__g__send', { ...ok, to: ['evil@y.example'] }), /not approved/); assert.match(judge(task, 'mcp__g__send', { ...ok, subject: 'My SSN' }), /subject differs/); assert.match(judge(task, 'mcp__g__send', { ...ok, note: 'x'.repeat(500) }), /more text/); assert.match(judge(task, 'mcp__g__delete', {}), /may not use/); assert.equal(judge(task, 'mcp__g__search', {}), '');

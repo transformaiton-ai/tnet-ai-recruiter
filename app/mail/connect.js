@@ -11,12 +11,17 @@ const cheap = { model: 'claude-sonnet-5-6', effort: 'low' };
 const MAIL = /gmail|outlook.*mail|mail|microsoft_?365|office_?365/i, CAL = /calendar|microsoft_?365|office_?365/i;
 const READS = /(^|_)(search|list|get|read|find|query|fetch|whoami|profile|suggest|free)/i, WRITES = /(send|create|delete|update|draft|modify|trash|respond|reply|forward|move|label|archive|insert|patch|remove|add|mark|set|book|accept|decline)/i;
 
+// "claude_ai_Gmail_9dcddfa6" is Gmail for a person. Claude adds such an ending when two accounts of a kind are
+// connected, so the second one is numbered until its address is known.
+const nameOf = server => { const n = server.replace(/^claude_ai_/, '').replace(/_/g, ' ').replace(/(^|[ -])(?=[0-9a-f]*\d)[0-9a-f]{6,}(?=[ -]|$)/gi, '').replace(/[ -]{2,}/g, ' ').trim(); return n || 'Mailbox'; };
+function number(list) { for (const s of list) { const same = list.filter(x => nameOf(x.server) === nameOf(s.server)); s.kind = nameOf(s.server); s.label = s.kind + (same.length > 1 ? ` ${same.indexOf(s) + 1}` : ''); } return list; }
+
 function sortTools(tools) {
   const out = {};
   for (const t of tools) {
     const m = /^mcp__(.+?)__(.+)$/.exec(t); if (!m || m[1] === 'claude-in-chrome') continue;
     const [, server, name] = m, wide = /composio|zapier/i.test(server), mail = MAIL.test(server) || (wide && MAIL.test(name)), cal = CAL.test(server) || (wide && CAL.test(name)); if (!mail && !cal) continue;
-    const s = out[server] || (out[server] = { server, label: server.replace(/^claude_ai_/, '').replace(/_/g, ' '), mail: false, calendar: false, readTools: [], sendTools: [], draftTools: [], eventTools: [], trashTools: [], backTools: [] });
+    const s = out[server] || (out[server] = { server, label: '', mail: false, calendar: false, readTools: [], sendTools: [], draftTools: [], eventTools: [], trashTools: [], backTools: [] });
     s.mail ||= mail; s.calendar ||= cal;
     if (mail && /untrash/i.test(name)) { if (/message|thread|mail/i.test(name)) s.backTools.push(t); }
     else if (mail && /(trash|delete)/i.test(name) && /(message|thread|mail)/i.test(name) && !/draft|label|event|permanent/i.test(name)) s.trashTools.push(t);
@@ -25,11 +30,19 @@ function sortTools(tools) {
     else if (mail && /create.*draft|draft.*create/i.test(name)) s.draftTools.push(t);
     else if (cal && /(create|insert|add|update|patch|delete|remove).*event|event.*(create|update|delete)/i.test(name)) s.eventTools.push(t);
   }
-  return Object.values(out);
+  return number(Object.values(out));
 }
 async function find({ cwd }) {
   const { tools, servers } = await ai.listTools({ connectors: true, cwd }), found = sortTools(tools);
   return { found, needsSignIn: servers.filter(s => s.status === 'needs-auth' && (MAIL.test(s.name) || CAL.test(s.name))).map(s => s.name) };
+}
+// Whose mailbox and whose calendar each one is. Asks every connection once, all at the same time, and only for
+// its own address. Runs after the user pressed the button, never by itself.
+async function addresses(found, { dir, meter, agent = null, tell = () => {} }) {
+  await Promise.all(found.filter(f => !f.address).map(async f => {
+    const c = new Connector({ dir, meter, server: f.server, calServer: f.server, found: [f] }); if (agent) c.agent = agent;
+    try { f.address = f.mail ? await c.who() : await c.whoseCalendar(); f.asked = true; } catch (e) { if (e.kind === 'limit') throw e; f.asked = true; console.error('address', f.label, e.message); } tell();
+  })); return found;
 }
 const addressIn = v => String(v || '').match(/[\w.+'-]+@[\w-]+(?:\.[\w-]+)+/)?.[0].toLowerCase() || '';
 const workDir = dataDir => { const d = path.join(dataDir || os.tmpdir(), 'agent', 'mail'); fs.mkdirSync(d, { recursive: true }); return d; };
@@ -54,6 +67,10 @@ class Connector {
   // Which mailbox this is. Shown on top of the inbox, so the user sees where Alo reads and writes.
   async who() {
     if (!this.mail) return ''; const { json } = await this.agent('Read only. What is the email address of the owner of this mailbox? Use the tool that tells who I am, or an account address in a tool\'s description. If there is neither, look who the newest sent email is from. Answer with ONLY this JSON: {"address":"name@example.com"}', this.mail.readTools, { kind: 'mail_who', turns: 8 });
+    return addressIn(json.address);
+  }
+  async whoseCalendar() {
+    if (!this.cal) return ''; const { json } = await this.agent('Read only. What is the email address of the owner of this calendar? Use the tool that tells who I am or that lists my calendars: the id of the main calendar usually is the address. Do not read any events. Answer with ONLY this JSON: {"address":"name@example.com"}', this.cal.readTools, { kind: 'mail_who', turns: 8 });
     return addressIn(json.address);
   }
   async fetch(since, { id = '', always = [], never = [], before = '' } = {}) {
@@ -105,4 +122,4 @@ ${id ? `event id: ${id}\n` : ''}${action === 'delete' ? '' : `title: ${title}\ns
     if (json.done !== true) throw new Error(clean(json.problem, 300) || 'The calendar was not changed.'); return clean(json.id, 200) || id;
   }
 }
-module.exports = { sortTools, find, Connector, workDir };
+module.exports = { sortTools, number, find, addresses, Connector, workDir };

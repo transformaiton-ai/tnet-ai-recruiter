@@ -1,0 +1,62 @@
+{
+ "folder": "voices-1",
+ "made": "Kokoro-82M v1.0 by hexgrad, prepared by the sherpa-onnx project; sherpa-onnx 2.0.4. Both Apache-2.0.",
+ "model": [
+  {
+   "to": "lexicon-gb-en.txt",
+   "url": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/8da34122463e59320677a45b8b86ff182ba07c82/lexicon-gb-en.txt",
+   "size": 6366635,
+   "sha256": "c4cbb37316f62210dff52718a7afcaae24f50c032cc75ab47ae67b831d1049e7"
+  },
+  {
+   "to": "lexicon-us-en.txt",
+   "url": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/8da34122463e59320677a45b8b86ff182ba07c82/lexicon-us-en.txt",
+   "size": 5956885,
+   "sha256": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14"
+  },
+  {
+   "to": "model.onnx",
+   "url": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/8da34122463e59320677a45b8b86ff182ba07c82/model.onnx",
+   "size": 325560556,
+   "sha256": "b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11"
+  },
+  {
+   "to": "tokens.txt",
+   "url": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/8da34122463e59320677a45b8b86ff182ba07c82/tokens.txt",
+   "size": 687,
+   "sha256": "6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425"
+  },
+  {
+   "to": "voices.bin",
+   "url": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/8da34122463e59320677a45b8b86ff182ba07c82/voices.bin",
+   "size": 28200960,
+   "sha256": "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29"
+  }
+ ],
+ "engines": {
+  "win32-x64": {
+   "url": "https://registry.npmjs.org/sherpa-onnx-win-x64/-/sherpa-onnx-win-x64-2.0.4.tgz",
+   "about": 9321134,
+   "limit": 9321134,
+   "sha512": "Lf1A2KpglbuiGpGDZYmZmsCmo52VzpKJD/3UU2ZGbva1vx2SdrOy6regSTJEJ5+qLS+eyJTYZ6O78gwWNFPR3g=="
+  },
+  "darwin-arm64": {
+   "url": "https://registry.npmjs.org/sherpa-onnx-darwin-arm64/-/sherpa-onnx-darwin-arm64-2.0.4.tgz",
+   "about": 10822267,
+   "limit": 10822267,
+   "sha512": "s4NckU2HXB+cdWVELMnSGcTEzPUXB4lHGipESIuCWnUdsLWE68YmGuxczykgaWqci5uHFp2Szd19YRcjsSAv4Q=="
+  },
+  "darwin-x64": {
+   "url": "https://registry.npmjs.org/sherpa-onnx-darwin-x64/-/sherpa-onnx-darwin-x64-2.0.4.tgz",
+   "about": 12045255,
+   "limit": 12045255,
+   "sha512": "5xy7EAeHETMxumpvH9XVNCu6ObK9SuSdqgYUoU73Ov3POAh7VM0axUGjPrfenRrdfkoomcs2jaTg48NvHama1Q=="
+  },
+  "linux-x64": {
+   "url": "https://registry.npmjs.org/sherpa-onnx-linux-x64/-/sherpa-onnx-linux-x64-2.0.4.tgz",
+   "about": 11957555,
+   "limit": 11957555,
+   "sha512": "jN2ZD8zg7WNLJtE9+qBytyQ6okyppEEfnjOZYE2dRQL1fLlfCwpA94y2W1RoF99dI6KxYHanvWILIqs0jsRSBQ=="
+  }
+ }
+}

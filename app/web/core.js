@@ -27,8 +27,8 @@ const k = n => (n == null ? 'n/a' : n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 
 const money = n => '$' + Number(n).toLocaleString('en-US');
 const pay = p => (p ? `${money(p.low)} to ${money(p.high)} ${p.basis === 'hour' ? 'an hour' : 'a year'}` : '');
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const head = (title, sub, right = '') => `<div class="head"><div><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>${right ? `<div class="row">${right}</div>` : ''}</div>`;
-const card = (title, body, { right = '', id = '', cls = '' } = {}) => `<section class="card ${cls}" ${id ? `id="${id}"` : ''}>${title ? `<div class="card-head"><h2>${esc(title)}</h2>${right}</div>` : ''}${body}</section>`;
+const head = (title, sub, right = '') => `<div class="head"><div><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>${right ? `<div class="row">${right}</div>` : ''}</div>${how(view)}`; // help.js
+const card = (title, body, { right = '', id = '', cls = '' } = {}) => `<section class="card ${cls}" ${id ? `id="${id}"` : ''}>${title ? `<div class="card-head"><h2>${esc(title)}</h2>${right}</div>${tipOf(title)}` : ''}${body}</section>`;
 const empty = (img, title, text, more = '') => `<section class="card empty"><img src="assets/${img}.png" alt=""><div><h2>${esc(title)}</h2><p>${esc(text)}</p>${more ? `<div class="row">${more}</div>` : ''}</div></section>`;
 const field = (key, label, value = '', { type = 'text', rows, options, hint, placeholder = '' } = {}) => `<label class="field"><span>${esc(label)}</span>${options ? `<select data-keep="${esc(key)}">${options.map(o => { const [v, l] = [].concat(o); return `<option value="${esc(v)}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${esc(l ?? v)}</option>`; }).join('')}</select>` : rows ? `<textarea data-keep="${esc(key)}" rows="${rows}" placeholder="${esc(placeholder)}">${esc(value)}</textarea>` : `<input data-keep="${esc(key)}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}">`}${hint ? `<small>${esc(hint)}</small>` : ''}</label>`;
 const choice = (key, options, value) => `<div class="tabs" role="group">${options.map(([v, l, n]) => `<button data-act="local" data-a="${args([key, v])}" aria-pressed="${v === value}">${esc(l)}${n ? ` <i>${n}</i>` : ''}</button>`).join('')}</div>`;
@@ -36,6 +36,8 @@ const choice = (key, options, value) => `<div class="tabs" role="group">${option
 const seg = (label, options, value, act, a = []) => `<div class="seg" role="group" aria-label="${esc(label)}">${options.map(([v, l, off]) => `<button data-act="${act}" data-a="${args([...a, v])}" aria-pressed="${v === value}" ${off ? 'disabled' : ''}>${esc(l)}</button>`).join('')}</div>`;
 // A ring that fills up to n of 100.
 const ring = (n, cls = '') => `<div class="ring ${cls || (n >= 85 ? 'high' : n >= 60 ? 'mid' : 'low')}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="43"/><circle class="fill" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${Math.max(0, Math.min(100, n))} 100" transform="rotate(-90 50 50)"/></svg><div><b>${n}</b><span>of 100</span></div></div>`;
+// A mailbox or calendar the way its owner knows it.
+const boxName = x => (x.address ? `${x.address} (${x.kind || x.label})` : x.label || x.server);
 const list = a => (a.length ? `<ul class="plain">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
 const val = key => { const el = document.querySelector(`[data-keep="${CSS.escape(key)}"]`); return el ? el.value : drafts[key] ?? ''; };
 const vals = (prefix, keys) => Object.fromEntries(keys.map(x => [x, val(prefix + x)]));
@@ -111,7 +113,26 @@ const work = (name, ...a) => run(name + JSON.stringify(a), () => call('work', na
 
 // ---------- voice ----------
 let voices = []; const loadVoices = () => { voices = speechSynthesis.getVoices(); }; loadVoices(); speechSynthesis.onvoiceschanged = loadVoices;
-function speak(text, { voice = S.settings.voiceName, volume = S.settings.voiceVolume } = {}) { return new Promise(done => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.voice = voices.find(v => v.name === voice) || voices.find(v => /en-US/i.test(v.lang)) || null; u.volume = volume / 100; u.onend = u.onerror = () => done(); speechSynthesis.speak(u); setTimeout(done, 60000); }); }
+// A name like "alo:af_heart" is one of the human voices on this computer (speech/voices.js). Everything else is a
+// voice of the system. It also steps in when the human one can't speak.
+let talk = 0, sound = null;
+const hush = () => { talk++; speechSynthesis.cancel(); try { sound?.stop(); } catch { /* over already */ } sound = null; };
+const human = name => S.natural.ready && (!name || /^alo:/.test(name));
+// Sentence by sentence: the next one is made while this one is heard.
+const sentences = text => String(text).split(/(?<=[.!?])(?<!\b(?:Mr|Mrs|Ms|Dr|St|Inc|No|vs)\.)\s+/).reduce((a, s) => { if (a.length && (a.at(-1).length < 40 || s.length < 15)) a[a.length - 1] += ' ' + s; else a.push(s); return a; }, []);
+const play = (s, volume) => new Promise(done => {
+  const c = new AudioContext({ sampleRate: s.rate }), b = c.createBuffer(1, s.samples.length, s.rate), n = c.createBufferSource(), g = c.createGain(); let over = false; const end = () => { if (!over) { over = true; c.close(); done(); } };
+  b.copyToChannel(s.samples, 0); n.buffer = b; g.gain.value = volume / 100; n.connect(g).connect(c.destination); n.onended = end; sound = n; n.start(); setTimeout(end, s.samples.length / s.rate * 1000 + 1500);
+});
+const robot = (text, voice, volume) => new Promise(done => { const u = new SpeechSynthesisUtterance(text); u.voice = voices.find(v => v.name === voice) || voices.find(v => /en-US/i.test(v.lang)) || null; u.volume = volume / 100; u.onend = u.onerror = () => done(); speechSynthesis.speak(u); setTimeout(done, 4000 + text.length * 95); });
+// Ends when the last word was said, or when something else is said instead.
+async function speak(text, { voice = S.settings.voiceName, volume = S.settings.voiceVolume } = {}) {
+  hush(); const id = talk; let left = sentences(text);
+  if (human(voice)) try {
+    let next = call('voice:say', left[0], voice.slice(4)); while (left.length) { const s = await next; if (id !== talk) return; next = left[1] ? call('voice:say', left[1], voice.slice(4)) : null; next?.catch(() => {}); await play(s, volume); if (id !== talk) return; left = left.slice(1); } return;
+  } catch (e) { console.info('voice', e.message); if (id !== talk) return; }
+  await robot(left.join(' '), voice, volume);
+}
 function chime(volume = S.settings.voiceVolume) { const c = new AudioContext(), t = c.currentTime; [[659, 0], [880, 0.14]].forEach(([f, at]) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.18 * volume / 100 + 0.0002, t + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.45); o.connect(g).connect(c.destination); o.start(t + at); o.stop(t + at + 0.5); }); setTimeout(() => c.close(), 900); }
 
 // The microphone button next to an answer box: press, talk, press again.
@@ -119,7 +140,7 @@ let ear = null, earKey = '';
 const micBtn = key => `<button class="btn mic${earKey === key ? ' on' : ''}" data-act="mic" data-a="${args([key])}" aria-pressed="${earKey === key}">${earKey === key ? 'Stop' : busy.has('hearing') ? 'Writing…' : 'Speak'}</button>`;
 ACTIONS.mic = async (_el, key) => {
   if (ear) return ear.stop(); if (busy.has('hearing')) return undefined;
-  if (!S.speech.ready) { toast('Set up speech first. It is under Settings, Voice and speech.', true); return undefined; }
-  try { call('speech:warm'); const stream = await myVoice(); speechSynthesis.cancel(); earKey = key; ear = new Ear({ stream, onPiece: async w => { ear = null; earKey = ''; if (!w) { toast('I heard nothing. Check your microphone.', true); return draw(); } busy.add('hearing'); draw(); try { const t = await call('speech:text', w); if (!t) toast('I could not make out any words.', true); else { const was = val(key).trim(); drafts[key] = was ? was + ' ' + t : t; } } catch (e) { toast(e.message, true); } finally { busy.delete('hearing'); lastHtml = ''; draw(); } }, onLevel: l => document.querySelector('.mic.on')?.style.setProperty('--level', l.toFixed(2)) }); lastHtml = ''; draw(); } catch (e) { ear = null; earKey = ''; toast(/denied|NotAllowed/i.test(e.name + e.message) ? 'The microphone is blocked. Allow it in your computer’s privacy settings.' : e.message, true); }
+  if (!S.speech.ready) { toast('Set up speech first. It is under Settings, Talking to Alo.', true); return undefined; }
+  try { call('speech:warm'); const stream = await myVoice(); hush(); earKey = key; ear = new Ear({ stream, onPiece: async w => { ear = null; earKey = ''; if (!w) { toast('I heard nothing. Check your microphone.', true); return draw(); } busy.add('hearing'); draw(); try { const t = await call('speech:text', w); if (!t) toast('I could not make out any words.', true); else { const was = val(key).trim(); drafts[key] = was ? was + ' ' + t : t; } } catch (e) { toast(e.message, true); } finally { busy.delete('hearing'); lastHtml = ''; draw(); } }, onLevel: l => document.querySelector('.mic.on')?.style.setProperty('--level', l.toFixed(2)) }); lastHtml = ''; draw(); } catch (e) { ear = null; earKey = ''; toast(/denied|NotAllowed/i.test(e.name + e.message) ? 'The microphone is blocked. Allow it in your computer’s privacy settings.' : e.message, true); }
   return undefined;
 };

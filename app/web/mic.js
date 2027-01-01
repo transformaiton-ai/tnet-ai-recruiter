@@ -11,6 +11,7 @@ class Ear {
     this.stream = stream; this.live = live; this.onPiece = onPiece; this.parts = []; this.quiet = 0; this.voiced = 0; this.floor = 0.006;
     this.ctx = new AudioContext({ sampleRate: RATE }); this.src = this.ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks())); this.node = this.ctx.createScriptProcessor(4096, 1, 1);
     this.node.onaudioprocess = e => {
+      if (this.held) return;
       const x = new Float32Array(e.inputBuffer.getChannelData(0)); let sum = 0; for (const s of x) sum += s * s; const level = Math.sqrt(sum / x.length), talk = level > Math.max(0.008, this.floor * 2.5); if (!talk) this.floor = this.floor * 0.95 + level * 0.05; onLevel(Math.min(1, level * 8));
       if (!this.live) { this.parts.push(x); this.voiced += talk ? 1 : 0; if (this.parts.length * 4096 > RATE * 300) this.stop(); return; }
       if (talk) { this.voiced++; this.quiet = 0; } else this.quiet++;
@@ -19,6 +20,8 @@ class Ear {
     };
     this.src.connect(this.node); this.node.connect(this.ctx.destination);
   }
+  // While Alo speaks in the test, his own words must not count as the user's.
+  hold(on) { this.held = on; this.parts = []; this.voiced = 0; this.quiet = 0; }
   flush() { const p = this.parts, v = this.voiced; this.parts = []; this.voiced = 0; this.quiet = 0; if (v >= 1 && p.length) this.onPiece(wav(p)); else if (!this.live) this.onPiece(null); }
   stop() { if (this.done) return; this.done = true; this.node.disconnect(); this.src.disconnect(); this.stream.getTracks().forEach(t => t.stop()); this.flush(); this.ctx.close(); }
 }

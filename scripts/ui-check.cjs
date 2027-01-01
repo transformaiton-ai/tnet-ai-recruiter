@@ -1,9 +1,10 @@
 // Opens the real app with a throwaway data folder and walks the whole journey in practice mode: real
 // windows, the real practice site, the real form filling. Saves a picture of every screen.
-//   <runtime>/electron.exe scripts/ui-check.cjs <empty folder for data and pictures> [--part=a|b|c|d|e|f|g] [--ai]
+//   <runtime>/electron.exe scripts/ui-check.cjs <empty folder for data and pictures> [--part=a|b|c|d|e|f|g|h] [--ai]
 // Parts are independent and can run at the same time, each with its own folder: a screens and refusals,
 // b profile to a sent application, c mail to dashboard, d Autopilot and tray, e a new user from resume to
-// interview, f the list of the day, g the LinkedIn helper. No part means all of them.
+// interview, f the list of the day, g the LinkedIn helper, h voices, mailboxes and the TEST interview. No part means all of them.
+// RECRUITER_VOICES=<folder with the downloaded voices> tries the human voices in part h. All sound is off in this check.
 // Without --ai the AI is scripted (scripts/fake-ai.cjs) and only public pay statistics and the update check use the internet.
 const path = require('node:path');
 const fs = require('node:fs');
@@ -11,6 +12,7 @@ const out = path.resolve(process.argv[2]), REAL = process.argv.includes('--ai');
 process.env.TNET_RECRUITER_DATA = path.join(out, 'data');
 process.env.TNET_RECRUITER_USER_DIR = path.join(out, 'window');
 process.env.TNET_RECRUITER_HIDDEN = '1';
+process.env.RECRUITER_WHISPER ||= JSON.stringify({ engine: 'none', model: 'none' }); // never opens the microphone of whoever runs this
 const { app, BrowserWindow, Tray, dialog } = require('electron');
 if (!REAL) { const ai = require('../app/ai'), fake = require('./fake-ai.cjs'); ai.think = fake.think; ai.findBin = () => 'scripted'; }
 const wait = ms => new Promise(r => setTimeout(r, ms)), T0 = Date.now();
@@ -167,6 +169,25 @@ app.whenReady().then(async () => {
   await screens('9-full');
   w.setContentSize(1000, 700); await wait(300); for (const id of ['home', 'profile', 'resume', 'boards', 'applications', 'inbox', 'dashboard', 'settings']) { await go(id); const wide = await layout(); check('small window ' + id, !wide, wide); } await go('resume'); await shot('9-small'); w.setContentSize(1440, 900);
 
+  }
+  // ---------- voices, mailboxes, the TEST interview ----------
+  if (part('h')) {
+    await js("document.querySelector('[data-mode=live]').click()"); await until('live is on', async () => (await state()).settings.mode === 'live');
+    const scroll = async (id, name) => { await js(`document.querySelector('#${id}').scrollIntoView({block:'start'})`); await shot(name); }, st = await state();
+    await js("await recruiter.call('settings:set','voiceVolume',0)"); await go('settings'); check('each section says what it is for', (await js("return [...document.querySelectorAll('main .card')].filter(c=>!c.querySelector('.why')).map(c=>c.querySelector('h2')?.innerText).join()")) === '', await js("return [...document.querySelectorAll('main .card')].filter(c=>!c.querySelector('.why')).map(c=>c.querySelector('h2')?.innerText).join()"));
+    await js("document.querySelector('.how summary').click()"); await wait(200); await go('home'); await go('settings'); check('instructions stay folded', !(await js("return document.querySelector('.how').open"))); await js("document.querySelector('.how summary').click()"); await wait(200);
+    await scroll('voice', '12-voice'); await scroll('talk', '12-talk'); await scroll('coach', '12-coach'); check('the two speech models are explained', /accents/.test(await text('#talk')) && /nothing to do with how his voice sounds/.test(await text('#talk')));
+    if (st.natural.ready) { const t = Date.now(), r = await js("const r=await recruiter.call('voice:say','Hello, I am Alo. I found three new jobs for you.','af_heart');return [r.rate,r.samples.length,Math.max(...r.samples.slice(0,90000))]"); check('a human voice speaks', r[0] === 24000 && r[1] > 40000 && r[2] > 0.1, `${(r[1] / r[0]).toFixed(1)} s of sound in ${Date.now() - t} ms, loudest ${r[2].toFixed(2)}`); await js("[...document.querySelectorAll('.voice')].find(b=>/Emma/.test(b.innerText)).click()"); await until('pressing a name makes it Alo’s voice', async () => (await state()).settings.voiceName === 'alo:bf_emma'); await wait(200); await scroll('voice', '12-voice-picked'); } else check('the human voices are offered', /human voices/.test(await text('#voice')));
+    const connect = require('../app/mail/connect'), sort = ['mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail_9dcddfa6__search_threads', 'mcp__claude_ai_Microsoft_365__outlook_email_search', 'mcp__claude_ai_Google_Calendar__list_events']; connect.find = async () => ({ found: connect.sortTools(sort), needsSignIn: [] }); connect.Connector.prototype.agent = async (_p, tools) => ({ json: { address: /9dcddfa6/.test(tools[0]) ? 'sam.work@example.com' : /365/.test(tools[0]) ? '' : 'sam.rivera@example.com' } });
+    await click('Look for them'); await until('mailboxes are shown by address', async () => /sam\.work@example\.com \(Gmail\)/.test(await js("return document.querySelector('[data-set=mailServer]').innerText"))); check('and no odd names', !/9dcddfa6/.test(await text('#mail'))); await js("await recruiter.call('settings:set','mailServer','claude_ai_Gmail_9dcddfa6')"); check('the picked one has its address at once', (await state()).settings.mailAddress === 'sam.work@example.com'); await wait(300); await scroll('mail', '12-mail');
+    const top = () => BrowserWindow.getAllWindows().find(x => /coach\.html/.test(x.webContents.getURL())), lines = () => top().webContents.executeJavaScript("document.querySelector('#lines').innerText"), pic = async name => fs.writeFileSync(path.join(out, name + '.png'), (await top().webContents.capturePage()).toPNG());
+    for (const mode of ['live', 'practice']) {
+      if (mode === 'practice') { await js("document.querySelector('[data-mode=practice]').click()"); await until('practice is on', async () => (await state()).settings.mode === 'practice'); await go('prep'); } else { await go('settings'); await js("document.querySelector('#coach [data-act=tryStart]').scrollIntoView()"); }
+      await click('TEST'); await until(mode + ': the test starts with the real teleprompter', async () => !!top() && !top().webContents.isLoading() && has(/Ask me the first question/)()); await wait(400); await shot(`12-test-${mode}-0`); if (mode === 'live') check('without a profile it says whose lines they are', /Sam Rivera/.test(await text()));
+      await click('Ask me the first question'); await wait(150); check('the question is on the screen while it is spoken', /tell me about yourself/i.test(await text('.caption')) && /Listen to the interviewer/.test(await text())); await shot(`12-test-${mode}-1`); await until('then it is your turn, with lines on the teleprompter', async () => has(/Your turn/)() && (await lines()).length > 20, 20000); await wait(500); await shot(`12-test-${mode}-2`); await pic(`12-prompter-${mode}`);
+      await click('Next question'); await until('question 2', has(/Question 2 of 3\s+Your turn/), 20000); if (mode === 'live') { await click('End the test'); await until('ending closes the teleprompter', async () => !top() && has(/That is how it works/)()); await shot('12-test-end'); } else { await click('Next question'); await until('question 3', has(/Question 3 of 3\s+Your turn/), 20000); await go('home'); await until('leaving the screen ends it too', async () => !top() && !(await data('prep')).coach.running); }
+      check('no interview was saved', !(await data('prep')).interviews.length);
+    }
   }
   // ---------- Autopilot, tray ----------
   if (part('d')) {

@@ -75,3 +75,25 @@ test('offers are compared by the year, and the letter asks without accepting', a
   const { store, ctx } = await setup(t); offers.save(store, { company: 'A', title: 'QA Lead', base: '165,000', bonus: 10000 }); const b = offers.save(store, { company: 'B', title: 'QA Lead', basis: 'hour', base: 95 }); const l = offers.all(store); assert.deepEqual(l.map(o => [o.company, o.yearly]), [['B', 178600], ['A', 175000]]); assert.throws(() => offers.save(store, { company: 'C', base: 'lots' }), /number/);
   const e = await offers.negotiate(ctx, b, '175000'); assert.match(e.body, /175,000/); assert.deepEqual(e.problems, []);
 });
+
+test('the test interview works for everybody, shows real cues and leaves nothing behind', async t => {
+  const { ctx, store, shown } = await setup(t), c = new Coach(ctx), rows = () => store.get('SELECT COUNT(*) n FROM interview').n, before = rows();
+  const v = c.test(); assert.equal(v.mode, 'test'); assert.equal(v.id, null); assert.equal(v.test.example, false); assert.equal(v.test.questions.length, 3); assert.match(v.test.questions[1], /Brightpay/); assert.throws(() => c.test(), /already running/);
+  assert.equal(c.heard('them', 'Tell me about yourself.'), null, 'the computer’s sound is never used'); const p = c.ask(1), first = shown.find(s => s[0] === 'cue')[1].cue; assert.match(first.lines[0], /Brightpay/); const cue = await p; assert.deepEqual(cue.lines, ['Story: 850 tests', 'Close: release check in hours'], 'an invented number is left out here too');
+  for (const n of [1, 2, 3]) assert.ok((await c.ask(n)).lines.length); await c.help(); assert.throws(() => c.ask(4), /No test/); c.heard('you', 'I built 850 tests.'); assert.equal(c.view().lines.at(-1).who, 'you'); assert.deepEqual(c.stop(), { id: null }); assert.equal(rows(), before); assert.equal(c.view().running, false); assert.throws(() => c.ask(1), /No test/);
+});
+
+test('without a profile, or without the AI, the test still shows lines', async t => {
+  const store = tempStore(t), shown = [], c = new Coach({ store, brain: { quick: async () => { throw new Error('limit'); } }, settings: () => ({ plan: 'chatgpt' }), dir: store.dir, show: (k, v) => shown.push(v) }); assert.equal(c.test().test.example, true);
+  for (const n of [1, 2, 3]) { const x = await c.ask(n); assert.ok(x.lines.length >= 3 && x.lines.every(l => l.split(' ').length <= 10), x.lines.join('|')); assert.equal(x.problem, 'limit'); } c.stop();
+});
+
+test('Alo’s human voices are fetched only on request, checked, and say numbers and names as words', async t => {
+  const { Voices, VOICES } = require('../app/speech/voices'), { words, sounds, dictionary } = require('../app/speech/aloud'), { untar } = require('../app/speech/unzip'), FILES = require('../app/speech/voice-files.json');
+  const dir = tempDir(t), asked = [], v = new Voices({ dir, own: null, request: async u => { asked.push(u); return { ok: true, status: 200, body: (async function* () { yield Buffer.from('something else'); })() }; } });
+  assert.equal(v.status().ready, false); assert.ok(v.status().list.length >= 12 && v.status().list.every(x => x.name && x.from)); assert.equal(asked.length, 0); await assert.rejects(v.say('Hello'), e => e.kind === 'setup'); if (v.status().supported) { await assert.rejects(v.download(), /not the one I expected/); assert.equal(asked.length, 1); assert.equal(v.status().ready, false); assert.equal(v.status().progress, null); assert.ok(!fs.readdirSync(dir, { recursive: true }).some(f => /tgz|part/.test(f))); }
+  for (const f of [...FILES.model, ...Object.values(FILES.engines)]) assert.match(f.url, /^https:\/\/(registry\.npmjs\.org|huggingface\.co)\//); assert.ok(FILES.model.every(f => /^[0-9a-f]{64}$/.test(f.sha256) && f.size > 0 && /\/resolve\/[0-9a-f]{40}\//.test(f.url))); assert.equal(new Set(Object.values(VOICES).map(x => x.n)).size, Object.keys(VOICES).length);
+  for (const [a, b] of [['It pays $140,000 a year, 15% more.', 'It pays one hundred forty thousand dollars a year, fifteen percent more.'], ['$120k-$150k', 'one hundred twenty thousand to one hundred fifty thousand dollars'], ['2:30 pm on Jan 5, 2026', 'two thirty P M on January fifth, twenty twenty six'], ['Mon, 10:00 or 9am', "Monday, ten o'clock or nine A M"], ['the 3rd of 21 jobs at AT&T', 'the third of twenty one jobs at AT and T'], ['Call 3-5 people', 'Call three to five people'], ['$1 and $45.50', 'one dollar and forty five dollars and fifty cents']]) assert.equal(words(a), b);
+  const lex = dictionary("bright bɹˈIt\npay pˈA\nhello həlˈO\na ˈA\nq kjˈu\ncat kˈæt"); assert.deepEqual(sounds('Hello Brightpay. QA!', lex), ['həlˈO bɹˈItpˌA.', 'kjˈu ˈA!']); assert.deepEqual(sounds('Cats', lex), ['kˈæts.']); assert.match(sounds('Zorblax', lex)[0], /^z.*l.*ks\.$/); assert.deepEqual(sounds('', lex), []);
+  const { gzipSync } = require('node:zlib'), h = Buffer.alloc(512); h.write('package/a.dll', 0); h.write('00000000005', 124); h.write('0', 156); const body = Buffer.alloc(512); body.write('hello'); assert.deepEqual(untar(gzipSync(Buffer.concat([h, body, Buffer.alloc(1024)]))).map(f => [f.name, f.bytes.toString()]), [['package/a.dll', 'hello']]);
+});

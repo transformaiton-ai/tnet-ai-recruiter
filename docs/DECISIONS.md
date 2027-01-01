@@ -29,6 +29,10 @@ Read this file before every change. A choice written here wins over the default 
 | 2026-12-30 | **Alo closes every page he opened and sent**, keeps a picture of the last page, and lists every open page and what it waits for in the Monitor. |
 | 2026-12-30 | **LinkedIn page:** after the user approved a text, Alo opens the edit box, writes it, presses Save and checks that it is there. This replaces the earlier rule that the user presses Save. |
 | 2026-12-30 | **A resume score that can reach 100**, with fixes the user applies by one click, and at least ten more popular designs. There are 28 now. |
+| 2026-12-31 | **Human voices are made on the user's computer** (Kokoro), not by a voice service, so there is no account, no cost and no text that leaves the computer. They are an extra download that the user starts. Only the large model is offered: the small one is slower and sounds worse. |
+| 2026-12-31 | **Everybody can test the teleprompter for free.** The test asks three questions with Alo's voice. It never hears the sound of the computer, saves no interview and no recording, and uses the user's confirmed facts, or an example person when there are none. In a real call the teleprompter still needs a paid plan and both confirmations. |
+| 2026-12-31 | **Mailboxes are shown by their email address.** "Look for them" asks each connection for its own address, with reading tools only. |
+| 2026-12-31 | **Every screen has a short "How this works"** that can be folded, and each section says in a sentence what it is for. All of it stands in `app/web/help.js`. |
 
 ## Built on the spec's default, still open to change
 
@@ -89,6 +93,9 @@ Read this file before every change. A choice written here wins over the default 
 | Mail goes out only with the approved text to the approved address | `app/mail/inbox.js`, `app/agent/guard.js` |
 | Card, bank and government ID numbers are refused in saved answers and in mail | `app/qa/library.js`, `app/mail/inbox.js` |
 | Practice never touches live data, mail or sites | `app/desk.js` |
+| The test interview never hears the computer's sound and leaves no interview, transcript or recording behind | `windows.sound` in `app/main.js`, `test` in `app/coach/coach.js` |
+| Voices and speech files are downloaded only after the user presses the button, and kept only if they match a fixed fingerprint | `app/speech/download.js`, `app/speech/voices.js`, `app/speech/whisper.js` |
+| Asking a mailbox for its address uses reading tools only | `addresses` in `app/mail/connect.js` |
 
 ## Plans and codes
 

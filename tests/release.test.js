@@ -66,3 +66,10 @@ test('Alo is told the truth about this version, and answers without a plan too',
   assert.match(p, /You cannot click, search, apply or send/); assert.match(p, /stops before Submit/); assert.match(p, /Mailbox: not picked/);
   assert.match(alo.localReply('What about LinkedIn?', state), /stay off/); assert.match(alo.localReply('hello', state), /Test my plan/);
 });
+
+test('every screen has instructions, and no section is explained under a name that no longer exists', () => {
+  const vm = require('node:vm'), files = fs.readdirSync(path.join(root, 'app/web')).filter(f => /\.js$/.test(f) && f !== 'help.js').map(f => read('app/web/' + f)).join('\n'), box = { localStorage: { getItem: () => null }, document: { addEventListener() {} } };
+  const { HOW, TIPS, how } = vm.runInNewContext(read('app/web/help.js') + ';({ HOW, TIPS, how })', box), screens = [...files.matchAll(/^SCREENS\.(\w+) =/gm)].map(m => m[1]); assert.ok(screens.length >= 20);
+  for (const s of screens.filter(x => !['home', 'tryout'].includes(x))) assert.ok(HOW[s]?.length >= 3 && HOW[s].slice(1).every(x => x.length > 20), 'instructions for ' + s); for (const k of Object.keys(HOW)) assert.ok(screens.includes(k), k);
+  for (const t of Object.keys(TIPS)) assert.ok(files.includes(`'${t.replace(/'/g, "\\'")}'`) || files.includes('`' + t), 'section ' + t); assert.match(how('hunt'), /<details class="how"[^>]* open>.*<li>/); assert.equal(how('nothing'), '');
+});

@@ -13,7 +13,7 @@ const NAV = [
   ['', [['settings', 'Settings']]],
 ];
 let chatOpen = false, chatBusy = false, chatPending = '';
-const WORK_NAMES = { hunt: 'Hunting for jobs', apply: 'On an application', resume: 'Writing a resume', interview: 'Thinking of the next question', routes: 'Working out career routes', inbox: 'Reading mail', prep: 'Preparing your interview', chat: '', site: 'On a website', calendar: 'Updating the calendar', 'plan test': 'Testing your plan', 'check mail': 'Looking for your mailbox', download: 'Downloading speech', offer: 'Writing an email', files: 'Making the files', send: 'Sending the application', show: 'Opening the form', letter: 'Writing a cover letter', 'send mail': 'Working off your mail', mock: 'Reading your answer', review: 'Going over the interview', follow: 'Writing follow-ups', morning: 'Looking at your day', linkedin: 'Looking at your LinkedIn page', 'chrome test': 'Looking for your Chrome' };
+const WORK_NAMES = { hunt: 'Hunting for jobs', apply: 'On an application', resume: 'Writing a resume', interview: 'Thinking of the next question', routes: 'Working out career routes', inbox: 'Reading mail', prep: 'Preparing your interview', chat: '', site: 'On a website', calendar: 'Updating the calendar', 'plan test': 'Testing your plan', 'check mail': 'Looking for your mailbox', download: 'Downloading speech', 'voice download': 'Downloading the voices', offer: 'Writing an email', files: 'Making the files', send: 'Sending the application', show: 'Opening the form', letter: 'Writing a cover letter', 'send mail': 'Working off your mail', mock: 'Reading your answer', review: 'Going over the interview', follow: 'Writing follow-ups', morning: 'Looking at your day', linkedin: 'Looking at your LinkedIn page', 'chrome test': 'Looking for your Chrome' };
 
 function chrome() {
   const at = parent(view), html = NAV.map(([title, items]) => `${title ? `<h2>${title}</h2>` : ''}${items.map(([id, label]) => `<button data-go="${id}" ${id === at ? 'aria-current="page"' : ''}>${icon(id)}<span>${label}</span>${S.badges[id] ? `<small class="badge">${S.badges[id]}</small>` : ''}</button>`).join('')}`).join('');
@@ -61,5 +61,5 @@ $('#chatText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.sh
 let composing = false; document.addEventListener('compositionstart', () => { composing = true; }); document.addEventListener('compositionend', () => { composing = false; });
 onState(s => { S = s; if (composing || document.activeElement?.matches?.('main select')) return chrome(); refresh(); });
 on('go', (screen, a) => { if ($('#dlg').open) $('#dlg').close(); go(screen, a ?? null); });
-on('say', async m => { if (ear || view === 'mock') return; if (m.chime) { chime(m.volume); await new Promise(r => setTimeout(r, 650)); } speak(m.text, m); });
+on('say', async m => { if (ear || view === 'mock' || view === 'tryout') return; if (m.chime) { chime(m.volume); await new Promise(r => setTimeout(r, 650)); } speak(m.text, m); });
 call('state').then(s => { S = s; go('home'); }).catch(e => { $('#view').textContent = e.message; });
